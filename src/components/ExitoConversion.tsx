@@ -58,7 +58,7 @@ export default function ExitoConversion({ formato, cantidad, onOtro }: Props) {
         ¡Listo!
       </h3>
       <p data-texto className="mt-1 text-sm" style={{ color: 'var(--text-secondary)' }}>
-        {cantidad > 1 ? `Se descargaron ${cantidad} archivos.` : `Tu archivo ${formato.toUpperCase()} ya se descargó.`} Revisa tu carpeta de Descargas.
+        {cantidad > 1 ? `Se descargaron ${cantidad} archivos.` : formato.toLowerCase() === 'zip' ? 'Tu .zip con todas las partes ya se descargó.' : `Tu archivo ${formato.toUpperCase()} ya se descargó.`} Revisa tu carpeta de Descargas.
       </p>
       <button data-texto type="button" onClick={onOtro} className="btn-ghost mt-6">
         <RotateCcw className="h-4 w-4" />

@@ -886,6 +886,7 @@ function App() {
   const [showSettings, setShowSettings] = useState(false)
   const [showPreviewModal, setShowPreviewModal] = useState(false)
   const [archivosDescargados, setArchivosDescargados] = useState(1)
+  const [formatoDescargado, setFormatoDescargado] = useState('')
   const gridRef = useRef<HTMLDivElement>(null)
   const converterRef = useRef<HTMLDivElement>(null)
 
@@ -1237,6 +1238,7 @@ function App() {
         }, (progress, message) => setConversionState({ status: 'converting', progress, message }))
         for (const r of resultados) saveAs(r.blob, nombreSeguro(r.filename))
         setArchivosDescargados(resultados.length)
+        setFormatoDescargado(resultados[0]?.filename.split('.').pop() || '')
       } else {
         // Solo se cobra el cupo cuando de verdad se va a usar el servidor.
         MonetizationService.incrementConversion(isRegistered, user?.uid)
@@ -1247,6 +1249,7 @@ function App() {
         setConversionState({ status: 'downloading', progress: 92, message: 'Descargando resultado...' })
 
         setArchivosDescargados(listos.length)
+        setFormatoDescargado(listos[0]?.filename.split('.').pop() || '')
         const baseName = selectedFile?.name.replace(/\.[^/.]+$/, '') || 'archivo_convertido'
         for (const listo of listos) {
           const blob = await descargar(listo.url)
@@ -2679,7 +2682,7 @@ function App() {
             {/* Success */}
             {conversionState.status === 'completed' && (
               <ExitoConversion
-                formato={selectedTool.isImageConverter ? selectedOutputFormat : selectedTool.outputFormat}
+                formato={formatoDescargado || (selectedTool.isImageConverter ? selectedOutputFormat : selectedTool.outputFormat)}
                 cantidad={archivosDescargados}
                 onOtro={resetConverter}
               />

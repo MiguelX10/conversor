@@ -72,5 +72,18 @@ export default defineConfig({
   },
   build: {
     sourcemap: false,
+    rollupOptions: {
+      output: {
+        // Librerías grandes en archivos aparte: se cachean por separado y la
+        // app no se vuelve a descargar entera cuando solo cambia nuestro código.
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return
+          if (id.includes('firebase') || id.includes('@grpc') || id.includes('protobuf')) return 'firebase'
+          if (id.includes('gsap')) return 'gsap'
+          if (id.includes('framer-motion') || id.includes('motion-')) return 'motion'
+          if (/[\\/](react|react-dom|scheduler)[\\/]/.test(id)) return 'react'
+        },
+      },
+    },
   },
 })
