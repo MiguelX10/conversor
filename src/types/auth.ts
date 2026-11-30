@@ -24,7 +24,7 @@ export interface AuthContextType {
   signInWithFacebook: () => Promise<UserProfile | null>;
   signInWithGithub: () => Promise<UserProfile | null>;
   signOut: () => Promise<void>;
-  updateUserProfile: (updates: Partial<UserProfile>) => Promise<void>;
+  updateUserProfile: (updates: Partial<Pick<UserProfile, 'displayName' | 'photoURL'>>) => Promise<void>;
   deleteAccount: () => Promise<boolean>;
   isRegistered: boolean;
   isAnonymous: boolean;

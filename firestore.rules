@@ -1,0 +1,64 @@
+rules_version = '2';
+
+// Reglas de Firestore de ConvertPro.
+// Publicar con:  npx firebase-tools deploy --only firestore:rules
+//
+// - Cada persona solo lee y escribe SU documento users/{uid}.
+// - Al crearlo no puede darse premium ni contadores inflados.
+// - Después solo puede cambiar nombre, foto y fecha de último acceso.
+// - Se valida cada campo y su tamaño. Todo lo demás está cerrado.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function esDueno(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    function textoCorto(v, max) {
+      return v is string && v.size() <= max;
+    }
+
+    function fotoValida(d) {
+      return !('photoURL' in d) || (
+        d.photoURL is string && d.photoURL.size() <= 60000 &&
+        d.photoURL.matches('^(https://[^\\s]+|data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+)$')
+      );
+    }
+
+    match /users/{uid} {
+      allow read: if esDueno(uid);
+
+      allow create: if esDueno(uid)
+        && request.resource.data.keys().hasOnly([
+             'uid', 'email', 'displayName', 'photoURL', 'provider', 'createdAt', 'lastLoginAt',
+             'isPremium', 'subscriptionStatus', 'dailyConversions', 'adWatches', 'totalConversions'])
+        && request.resource.data.uid == uid
+        && textoCorto(request.resource.data.email, 320)
+        && textoCorto(request.resource.data.displayName, 100)
+        && request.resource.data.provider in ['google', 'facebook', 'github']
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.lastLoginAt == request.time
+        && request.resource.data.isPremium == false
+        && request.resource.data.subscriptionStatus == 'free'
+        && request.resource.data.dailyConversions == 0
+        && request.resource.data.adWatches == 0
+        && request.resource.data.totalConversions == 0
+        && fotoValida(request.resource.data);
+
+      allow update: if esDueno(uid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'photoURL', 'lastLoginAt'])
+        && textoCorto(request.resource.data.displayName, 100)
+        && (!('lastLoginAt' in request.resource.data.diff(resource.data).affectedKeys())
+            || request.resource.data.lastLoginAt == request.time)
+        && fotoValida(request.resource.data);
+
+      allow delete: if esDueno(uid);
+    }
+
+    // Cualquier otra colección: cerrada.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

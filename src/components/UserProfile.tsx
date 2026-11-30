@@ -18,18 +18,30 @@ export default function UserProfile() {
       .join('');
   };
 
+  // Solo PNG/JPG/WebP, reducida a 128 px y re-codificada como JPEG: así nunca
+  // se guarda un archivo arbitrario (SVG, HTML...) ni algo enorme en Firestore.
   const handleImageUpload = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        const imageUrl = e.target?.result as string;
-        if (user && updateUserProfile) {
-          updateUserProfile({ photoURL: imageUrl });
-        }
-      };
-      reader.readAsDataURL(file);
-    }
+    event.target.value = '';
+    if (!file || !['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) return;
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const lado = 128;
+      const canvas = document.createElement('canvas');
+      canvas.width = lado;
+      canvas.height = lado;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        const corte = Math.min(img.width, img.height);
+        ctx.drawImage(img, (img.width - corte) / 2, (img.height - corte) / 2, corte, corte, 0, 0, lado, lado);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+        if (user && updateUserProfile && dataUrl.length < 60000) updateUserProfile({ photoURL: dataUrl });
+      }
+      URL.revokeObjectURL(url);
+    };
+    img.onerror = () => URL.revokeObjectURL(url);
+    img.src = url;
   };
 
   if (!isRegistered || !user) {

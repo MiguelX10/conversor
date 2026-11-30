@@ -44,10 +44,12 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
         const existingUser = userSnap.data() as UserProfile;
 
         try {
+          // Se respeta la foto que la persona subió; si no tiene, la del proveedor.
+          const foto = existingUser.photoURL || firebaseUser.photoURL || undefined;
           await updateDoc(userRef, {
             lastLoginAt: serverTimestamp(),
-            displayName: firebaseUser.displayName || existingUser.displayName,
-            photoURL: firebaseUser.photoURL || existingUser.photoURL,
+            displayName: (firebaseUser.displayName || existingUser.displayName || 'Usuario').slice(0, 100),
+            ...(foto ? { photoURL: foto } : {}),
           });
         } catch (error) {
           console.warn('No se pudo actualizar en Firestore, usando datos locales');
@@ -57,14 +59,14 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
           ...existingUser,
           lastLoginAt: now,
           displayName: firebaseUser.displayName || existingUser.displayName,
-          photoURL: firebaseUser.photoURL || existingUser.photoURL,
+          photoURL: existingUser.photoURL || firebaseUser.photoURL || undefined,
         };
       } else {
         // Nuevo usuario - crear perfil
         const newUserProfile: UserProfile = {
           uid: firebaseUser.uid,
           email: firebaseUser.email || '',
-          displayName: firebaseUser.displayName || 'Usuario',
+          displayName: (firebaseUser.displayName || 'Usuario').slice(0, 100),
           photoURL: firebaseUser.photoURL || undefined,
           provider: provider,
           createdAt: now,
@@ -77,8 +79,11 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
         };
 
         try {
+          // Firestore no acepta campos `undefined` (p. ej. sin foto).
+          const { photoURL, ...sinFoto } = newUserProfile;
           await setDoc(userRef, {
-            ...newUserProfile,
+            ...sinFoto,
+            ...(photoURL ? { photoURL } : {}),
             createdAt: serverTimestamp(),
             lastLoginAt: serverTimestamp(),
           });
@@ -196,7 +201,9 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     }
   };
 
-  const updateUserProfile = async (updates: Partial<UserProfile>): Promise<void> => {
+  // Solo campos que la persona puede cambiar; isPremium y los contadores los
+  // protege también firestore.rules.
+  const updateUserProfile = async (updates: Partial<Pick<UserProfile, 'displayName' | 'photoURL'>>): Promise<void> => {
     if (!user) return;
 
     try {
