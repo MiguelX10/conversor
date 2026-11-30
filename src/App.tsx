@@ -12,6 +12,7 @@ import { useAuth } from './contexts/AuthContext'
 import LoginModal from './components/LoginModal'
 import UserProfile from './components/UserProfile'
 import AvisoInactividad from './components/AvisoInactividad'
+import EspacioAnuncio from './components/EspacioAnuncio'
 import Hero from './components/Hero'
 import ProgresoConversion from './components/ProgresoConversion'
 import ExitoConversion from './components/ExitoConversion'
@@ -2042,6 +2043,8 @@ function App() {
           </div>
         </section>
 
+        <EspacioAnuncio slot={import.meta.env.VITE_ADSENSE_SLOT_HERRAMIENTAS} className="mb-12" />
+
         {/* Main Converter */}
         <div ref={converterRef} id="conversion-section" className="mx-auto max-w-3xl scroll-mt-36 rounded-3xl border overflow-hidden mb-12 sm:mb-16 transition-all duration-300" style={{ backgroundColor: 'var(--bg-secondary)', borderColor: 'var(--border-primary)', boxShadow: 'var(--shadow-xl)' }}>
           <div className="p-4 sm:p-6 md:p-8">
@@ -2841,6 +2844,8 @@ function App() {
             )}
           </div>
         </div>
+
+        <EspacioAnuncio slot={import.meta.env.VITE_ADSENSE_SLOT_PIE} className="mb-4" />
 
         {/* Footer */}
         <footer className="mt-20 pt-16 pb-8 border-t" style={{ borderColor: 'var(--border-primary)' }}>
