@@ -56,18 +56,5 @@
       ]
     }
   ],
-  "redirects": [
-    {
-      "source": "/:ruta((?!api/).*)",
-      "has": [
-        {
-          "type": "host",
-          "value": "conversor-theta.vercel.app"
-        }
-      ],
-      "destination": "https://conversor.logntools.com/:ruta",
-      "permanent": true
-    }
-  ],
   "cleanUrls": true
 }
