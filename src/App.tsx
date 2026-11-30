@@ -14,6 +14,7 @@ import { useAuth } from './contexts/AuthContext'
 import LoginModal from './components/LoginModal'
 import UserProfile from './components/UserProfile'
 import PremiumModal from './components/PremiumModal'
+import { convertirEnServidor, descargar, nombreSeguro, type PeticionConversion } from './services/conversionApi'
 
 interface ConversionState {
   status: 'idle' | 'uploading' | 'converting' | 'downloading' | 'completed' | 'error'
@@ -788,13 +789,6 @@ function App() {
   const { isDarkMode, toggleDarkMode } = useDarkMode()
   const { user, isRegistered } = useAuth()
 
-  // Debug para producción - verificar estado de autenticación
-  console.log('Auth State:', {
-    hasUser: !!user,
-    isRegistered,
-    userProvider: user?.provider,
-    userEmail: user?.email
-  })
   const [selectedTool, setSelectedTool] = useState<ConversionTool>(CONVERSION_TOOLS[0])
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [conversionState, setConversionState] = useState<ConversionState>({
@@ -1079,318 +1073,74 @@ function App() {
                 'Preparando conversión...'
       })
 
-      // Crear job en CloudConvert
-      const apiKey = import.meta.env.VITE_CLOUDCONVERT_API_KEY
       const inputFormat = selectedTool.inputFormat
-      const outputFormat = selectedTool.outputFormat
+      const outputFormat = selectedTool.isImageConverter ? selectedOutputFormat : selectedTool.outputFormat
 
-      // Crear parámetros de procesamiento específicos
-      const createProcessingParams = () => {
-        // Merge PDFs
-        if (selectedTool.isMultiFile) {
-          return {
-            operation: 'merge',
-            output_format: 'pdf'
-          }
+      // Solo describimos QUÉ queremos; el servidor arma el job y guarda la llave.
+      const crearPeticion = (): PeticionConversion => {
+        if (selectedTool.isMultiFile && selectedTool.id === 'merge-pdfs') {
+          return { operation: 'merge', output_format: 'pdf' }
         }
-
-        // Split PDF
         if (selectedTool.isSplitTool) {
-          const params: any = {
-            operation: 'split',
-            output_format: 'pdf'
-          }
-
-          if (splitMode === 'pages') {
-            params.pages_per_file = parseInt(splitPages)
-          } else if (splitMode === 'range') {
-            // Convertir formato "1-5,8-12" a formato CloudConvert
-            const ranges = splitPages.split(',').map(range => {
-              const [start, end] = range.trim().split('-')
-              return end ? `${start}-${end}` : start
-            })
-            params.ranges = ranges
-          }
-
-          return params
+          return splitMode === 'range'
+            ? { operation: 'split', options: { pages: splitPages } }
+            : { operation: 'split' }
         }
-
-        // Conversión de imágenes
         if (selectedTool.isImageConverter && selectedTool.imageConversionSettings) {
-          const params: any = {
-            operation: 'convert',
-            input_format: selectedInputFormat,
-            output_format: selectedOutputFormat
-          }
-
-          if (selectedTool.imageConversionSettings.supportsQuality) {
-            params.quality = imageQuality
-          }
-
-          if (selectedTool.imageConversionSettings.supportsBackground && selectedOutputFormat === 'jpg' && backgroundColor !== 'transparent') {
-            params.background = backgroundColor
-          }
-
-          if (selectedTool.imageConversionSettings.supportsResize && enableResize) {
-            params.fit = 'scale'
-            params.width = imageWidth
-          }
-
-          return params
+          const options: Record<string, string | number> = { quality: imageQuality }
+          if (selectedOutputFormat === 'jpg' && backgroundColor !== 'transparent') options.background = backgroundColor
+          if (enableResize) { options.fit = 'max'; options.width = imageWidth }
+          return { operation: 'convert', input_format: selectedInputFormat, output_format: selectedOutputFormat, options }
         }
-
-        // Optimización
         if (selectedTool.isOptimization && selectedTool.optimizationSettings) {
-          const settings = selectedTool.optimizationSettings
-
-          switch (settings.type) {
-            case 'pdf':
-              return {
-                operation: 'optimize',
-                compress_images: true,
-                image_quality: optimizationQuality,
-                remove_unused_objects: true,
-                compress_content_streams: true
-              }
-
-            case 'image':
-              const params: any = {
-                operation: 'convert',
-                output_format: 'jpg',
-                quality: optimizationQuality
-              }
-
-              if (resizeImage && settings.maxWidth) {
-                params.fit = 'scale'
-                params.width = settings.maxWidth
-              }
-
-              return params
-
-            case 'video':
-              return {
-                operation: 'convert',
-                output_format: 'mp4',
-                video_codec: settings.videoCodec || 'h264',
-                preset: settings.preset || 'medium',
-                video_resolution: `${optimizationQuality}p`
-              }
-
-            default:
-              return { operation: 'convert', output_format: outputFormat }
+          const tipo = selectedTool.optimizationSettings.type
+          if (tipo === 'pdf') {
+            const profile = optimizationQuality >= 90 ? 'print' : optimizationQuality >= 75 ? 'web' : 'max'
+            return { operation: 'optimize', input_format: 'pdf', options: { profile } }
           }
+          if (tipo === 'image') {
+            const options: Record<string, string | number> = { quality: optimizationQuality }
+            if (resizeImage && selectedTool.optimizationSettings.maxWidth) {
+              options.fit = 'max'
+              options.width = selectedTool.optimizationSettings.maxWidth
+            }
+            return { operation: 'convert', output_format: 'jpg', options }
+          }
+          // Video: los niveles son 1080/720/480 o 85/70/50 según la herramienta.
+          const altura = optimizationQuality >= 144 ? optimizationQuality
+            : optimizationQuality >= 85 ? 1080 : optimizationQuality >= 70 ? 720 : 480
+          return { operation: 'convert', output_format: 'mp4', options: { video_codec: 'x264', preset: 'medium', height: altura } }
         }
-
-        // Conversión regular
+        if (selectedTool.isMultiFile) {
+          // JPG a PDF con varias imágenes: se combinan en un solo PDF.
+          return multipleFiles.length > 1
+            ? { operation: 'merge', output_format: 'pdf' }
+            : { operation: 'convert', output_format: outputFormat }
+        }
         return { operation: 'convert', output_format: outputFormat }
       }
 
-      // Crear payload según el tipo de operación
-      let jobPayload: any
-
-      if (selectedTool.isMultiFile) {
-        // Payload para merge de múltiples PDFs
-        const tasks: any = {}
-
-        // Crear tareas de upload para cada archivo
-        multipleFiles.forEach((_, index) => {
-          tasks[`upload-pdf-${index}`] = {
-            operation: 'import/upload'
-          }
-        })
-
-        // Tarea de merge
-        tasks['merge-pdf'] = {
-          ...createProcessingParams(),
-          input: multipleFiles.map((_, index) => `upload-pdf-${index}`)
-        }
-
-        // Tarea de export
-        tasks['export-pdf'] = {
-          operation: 'export/url',
-          input: 'merge-pdf'
-        }
-
-        jobPayload = { tasks }
-      } else {
-        // Payload regular para un solo archivo
-        jobPayload = {
-          tasks: {
-            [`upload-${inputFormat}`]: {
-              operation: 'import/upload'
-            },
-            [`process-${selectedTool.isImageConverter ? selectedOutputFormat : outputFormat}`]: {
-              ...createProcessingParams(),
-              input: `upload-${inputFormat}`
-            },
-            [`export-${selectedTool.isImageConverter ? selectedOutputFormat : outputFormat}`]: {
-              operation: 'export/url',
-              input: `process-${selectedTool.isImageConverter ? selectedOutputFormat : outputFormat}`
-            }
-          }
-        }
-      }
-
-      const jobResponse = await fetch('https://api.cloudconvert.com/v2/jobs', {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${apiKey}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(jobPayload)
+      const archivos = selectedTool.isMultiFile ? multipleFiles : [selectedFile!]
+      const listos = await convertirEnServidor(crearPeticion(), archivos, (status, progress, message) => {
+        setConversionState({ status, progress, message })
       })
 
-      if (!jobResponse.ok) {
-        const errorText = await jobResponse.text()
-        throw new Error(`Error ${jobResponse.status}: ${errorText}`)
-      }
+      setConversionState({ status: 'downloading', progress: 92, message: 'Descargando resultado...' })
 
-      const jobData = await jobResponse.json()
-
-      if (selectedTool.isMultiFile) {
-        // Subir múltiples archivos para merge
-        setConversionState({
-          status: 'uploading',
-          progress: 30,
-          message: `Subiendo ${multipleFiles.length} archivos PDF...`
-        })
-
-        for (let i = 0; i < multipleFiles.length; i++) {
-          const uploadTask = jobData.data.tasks.find((task: any) => task.name === `upload-pdf-${i}`)
-
-          const formData = new FormData()
-          Object.entries(uploadTask.result.form.parameters).forEach(([key, value]) => {
-            formData.append(key, value as string)
-          })
-          formData.append('file', multipleFiles[i])
-
-          const uploadResponse = await fetch(uploadTask.result.form.url, {
-            method: 'POST',
-            body: formData
-          })
-
-          if (!uploadResponse.ok) {
-            throw new Error(`Error subiendo archivo ${i + 1}`)
-          }
-
-          // Actualizar progreso
-          setConversionState({
-            status: 'uploading',
-            progress: 30 + (i + 1) * (20 / multipleFiles.length),
-            message: `Subido archivo ${i + 1} de ${multipleFiles.length}...`
-          })
+      const baseName = selectedFile?.name.replace(/\.[^/.]+$/, '') || 'archivo_convertido'
+      for (const listo of listos) {
+        const blob = await descargar(listo.url)
+        let filename = listo.filename || `${baseName}.${outputFormat}`
+        if (filename.endsWith(`.${inputFormat}.${outputFormat}`)) {
+          filename = filename.replace(`.${inputFormat}.${outputFormat}`, `.${outputFormat}`)
+        } else if (selectedTool.isOptimization) {
+          filename = `${baseName}_optimizado.${filename.split('.').pop()}`
         }
-      } else {
-        // Subir un solo archivo
-        const uploadTask = jobData.data.tasks.find((task: any) => task.name === `upload-${inputFormat}`)
-
-        setConversionState({
-          status: 'uploading',
-          progress: 30,
-          message: `Subiendo archivo ${inputFormat.toUpperCase()}...`
-        })
-
-        const formData = new FormData()
-        Object.entries(uploadTask.result.form.parameters).forEach(([key, value]) => {
-          formData.append(key, value as string)
-        })
-        formData.append('file', selectedFile!)
-
-        const uploadResponse = await fetch(uploadTask.result.form.url, {
-          method: 'POST',
-          body: formData
-        })
-
-        if (!uploadResponse.ok) {
-          throw new Error('Error subiendo archivo')
-        }
+        saveAs(blob, nombreSeguro(filename))
       }
-
-      const finalOutputFormat = selectedTool.isImageConverter ? selectedOutputFormat : outputFormat
-
-      setConversionState({
-        status: 'converting',
-        progress: 50,
-        message: selectedTool.isMultiFile
-          ? 'Combinando archivos PDF...'
-          : selectedTool.isSplitTool
-          ? 'Dividiendo archivo PDF...'
-          : selectedTool.isOptimization
-          ? `Optimizando ${inputFormat.toUpperCase()}...`
-          : selectedTool.isImageConverter
-          ? `Convirtiendo ${selectedInputFormat.toUpperCase()} a ${selectedOutputFormat.toUpperCase()}...`
-          : `Convirtiendo ${inputFormat.toUpperCase()} a ${outputFormat.toUpperCase()}...`
-      })
-
-      // Esperar procesamiento
-      let processTask: any
-      if (selectedTool.isMultiFile) {
-        processTask = jobData.data.tasks.find((task: any) => task.name === 'merge-pdf')
-      } else {
-        processTask = jobData.data.tasks.find((task: any) => task.name === `process-${finalOutputFormat}`)
-      }
-      await waitForCompletion(processTask.id)
-
-      setConversionState({
-        status: 'downloading',
-        progress: 90,
-        message: selectedTool.isMultiFile
-          ? 'Descargando PDF combinado...'
-          : selectedTool.isSplitTool
-          ? 'Descargando archivos divididos...'
-          : `Descargando archivo ${
-              selectedTool.isOptimization
-                ? 'optimizado'
-                : selectedTool.isImageConverter
-                ? finalOutputFormat.toUpperCase()
-                : outputFormat.toUpperCase()
-            }...`
-      })
-
-      // Descargar resultado
-      let exportTask: any
-      if (selectedTool.isMultiFile) {
-        exportTask = jobData.data.tasks.find((task: any) => task.name === 'export-pdf')
-      } else {
-        exportTask = jobData.data.tasks.find((task: any) => task.name === `export-${finalOutputFormat}`)
-      }
-
-      const taskResponse = await fetch(`https://api.cloudconvert.com/v2/tasks/${exportTask.id}`, {
-        headers: {
-          'Authorization': `Bearer ${import.meta.env.VITE_CLOUDCONVERT_API_KEY}`
-        }
-      })
-
-      const taskData = await taskResponse.json()
-      const resultFile = taskData.data.result.files[0]
-      const downloadUrl = resultFile?.url || ''
-      const cloudConvertFilename = resultFile?.filename || 'archivo_convertido'
-
-      console.log('✅ Descargando:', cloudConvertFilename, `(${resultFile.size} bytes)`)
-
-      const fileResponse = await fetch(downloadUrl)
-      const blob = await fileResponse.blob()
-
-      // Generar nombre de archivo correcto
-      let filename = cloudConvertFilename
-      const currentOutputFormat = selectedTool.isImageConverter ? selectedOutputFormat : outputFormat
-
-      if (filename.endsWith(`.${inputFormat}.${currentOutputFormat}`)) {
-        filename = filename.replace(`.${inputFormat}.${currentOutputFormat}`, `.${currentOutputFormat}`)
-      } else if (!filename.includes(`.${currentOutputFormat}`)) {
-        const baseName = selectedFile?.name.replace(/\.[^/.]+$/, '') || 'archivo_convertido'
-        filename = selectedTool.isOptimization
-          ? `${baseName}_optimizado.${currentOutputFormat}`
-          : selectedTool.isImageConverter
-          ? `${baseName}_convertido_${selectedInputFormat}_a_${selectedOutputFormat}.${currentOutputFormat}`
-          : `${baseName}.${currentOutputFormat}`
-      }
-
-      console.log('✅ Guardando como:', filename)
-      saveAs(blob, filename)
 
       // Track successful conversion
-      const duration = Date.now() - conversionStartTime
+      const duration = Date.now() - startTime
       trackConversionCompleted(selectedTool.inputFormat, selectedTool.outputFormat, selectedTool.name, duration)
 
       // Agregar al historial
@@ -1444,62 +1194,11 @@ function App() {
     }
   }
 
-  const waitForCompletion = async (taskId: string): Promise<void> => {
-    const maxAttempts = 60
-    let attempts = 0
-
-    while (attempts < maxAttempts) {
-      const response = await fetch(`https://api.cloudconvert.com/v2/tasks/${taskId}`, {
-        headers: {
-          'Authorization': `Bearer ${import.meta.env.VITE_CLOUDCONVERT_API_KEY}`
-        }
-      })
-
-      const taskData = await response.json()
-      const task = taskData.data
-
-      if (task.status === 'finished') {
-        return
-      }
-
-      if (task.status === 'error') {
-        throw new Error('Error en la conversión')
-      }
-
-      const progress = 50 + (attempts / maxAttempts) * 35
-      setConversionState({
-        status: 'converting',
-        progress,
-        message: `Convirtiendo... ${Math.round(progress)}%`
-      })
-
-      await new Promise(resolve => setTimeout(resolve, 2000))
-      attempts++
-    }
-
-    throw new Error('Timeout: La conversión tomó demasiado tiempo')
-  }
-
-
-  const getErrorMessage = (error: any): string => {
+  const getErrorMessage = (error: unknown): string => {
     if (typeof error === 'string') return error
-
-    if (error?.message) {
-      if (error.message.includes('402') || error.message.includes('CREDITS_EXCEEDED')) {
-        return 'Has alcanzado el límite de conversiones gratuitas. Recarga créditos en tu cuenta de CloudConvert para continuar.'
-      }
-      if (error.message.includes('403')) {
-        return 'API de CloudConvert no autorizada. Verificando configuración...'
-      }
-      if (error.message.includes('401')) {
-        return 'API key inválida. Verifica tu configuración de CloudConvert.'
-      }
-      if (error.message.includes('429')) {
-        return 'Límite de conversiones alcanzado. Intenta más tarde.'
-      }
-      return error.message
-    }
-
+    if (error instanceof DOMException && error.name === 'AbortError') return 'Conversión cancelada'
+    if (error instanceof TypeError) return 'Error de conexión. Revisa tu internet e intenta de nuevo.'
+    if (error instanceof Error && error.message) return error.message
     return 'Error desconocido en la conversión'
   }
 
