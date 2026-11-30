@@ -17,14 +17,18 @@ function apiLocal(): Plugin {
   return {
     name: 'api-local',
     configureServer(server) {
-      const env = loadEnv(server.config.mode, process.cwd(), '')
-      for (const k of ['CLOUDCONVERT_API_KEY', 'ALLOWED_ORIGINS']) {
-        if (env[k] && !process.env[k]) process.env[k] = env[k]
-      }
       server.middlewares.use(async (req, res, next) => {
         const url = new URL(req.url || '/', 'http://localhost')
         const m = url.pathname.match(/^\/api\/([a-z-]+)$/)
         if (!m) return next()
+        // Se lee .env en cada petición: si cambias la llave no hay que reiniciar.
+        // (loadEnv da prioridad a process.env, así que primero se borra lo viejo.)
+        const claves = ['CLOUDCONVERT_API_KEY', 'ALLOWED_ORIGINS']
+        for (const k of claves) delete process.env[k]
+        const env = loadEnv(server.config.mode, process.cwd(), '')
+        for (const k of claves) {
+          if (env[k]) process.env[k] = env[k]
+        }
         try {
           const mod = await server.ssrLoadModule(`/api/${m[1]}.ts`)
           const handler = mod[req.method || 'GET']
