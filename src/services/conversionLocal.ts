@@ -385,3 +385,6 @@ async function xmlAJson(archivo: File): Promise<Resultado> {
   const json = JSON.stringify({ [raiz.tagName]: nodoAObjeto(raiz) }, null, 2)
   return { blob: new Blob([json], { type: 'application/json' }), filename: `${base(archivo.name)}.json` }
 }
+
+/** Para la etiqueta "En tu navegador" de las tarjetas. */
+export const esHerramientaLocal = (toolId: string) => HERRAMIENTAS_LOCALES.has(toolId)

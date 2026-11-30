@@ -4,7 +4,6 @@ import { FileText, Upload, Download, Loader2, AlertCircle, CheckCircle, Image, F
 import { motion } from 'framer-motion'
 import { saveAs } from 'file-saver'
 import DarkModeToggle from './components/DarkModeToggle'
-import LoadingAnimation from './components/LoadingAnimation'
 import { useDarkMode } from './contexts/DarkModeContext'
 import { trackConversionStarted, trackConversionCompleted, trackConversionError, trackToolSelection, trackFileUploaded } from './utils/analytics'
 import { MonetizationService } from './services/monetizationService'
@@ -15,8 +14,13 @@ import LoginModal from './components/LoginModal'
 import UserProfile from './components/UserProfile'
 import PremiumModal from './components/PremiumModal'
 import AvisoInactividad from './components/AvisoInactividad'
+import Hero from './components/Hero'
+import ProgresoConversion from './components/ProgresoConversion'
+import ExitoConversion from './components/ExitoConversion'
+import ToolCard from './components/ToolCard'
+import { gsap, ScrollTrigger, useGSAP, reducirMovimiento } from './lib/gsap'
 import { convertirEnServidor, descargar, nombreSeguro, type PeticionConversion } from './services/conversionApi'
-import { convertirLocal, sePuedeLocal } from './services/conversionLocal'
+import { convertirLocal, esHerramientaLocal, sePuedeLocal } from './services/conversionLocal'
 
 interface ConversionState {
   status: 'idle' | 'uploading' | 'converting' | 'downloading' | 'completed' | 'error'
@@ -787,6 +791,8 @@ const CONVERSION_TOOLS: ConversionTool[] = [
   }
 ]
 
+const HERRAMIENTAS_LOCALES_TOTAL = CONVERSION_TOOLS.filter(t => esHerramientaLocal(t.id)).length
+
 // Tamaño máximo (MB) por herramienta; se aplica en la zona de arrastre.
 function getFileSizeLimit(tool: ConversionTool): number {
   // If tool has specific maxFileSize, use it
@@ -879,6 +885,30 @@ function App() {
   const [showHistory, setShowHistory] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
   const [showPreviewModal, setShowPreviewModal] = useState(false)
+  const [archivosDescargados, setArchivosDescargados] = useState(1)
+  const gridRef = useRef<HTMLDivElement>(null)
+  const converterRef = useRef<HTMLDivElement>(null)
+
+  // Tarjetas: aparecen en cascada al entrar en pantalla y al cambiar de sección.
+  useGSAP(() => {
+    const items = gridRef.current?.querySelectorAll('.tool-item')
+    if (!items?.length || reducirMovimiento()) return
+    gsap.set(items, { opacity: 0, y: 28, scale: 0.97 })
+    ScrollTrigger.batch(items, {
+      start: 'top 92%',
+      once: true,
+      onEnter: (lote) => gsap.to(lote, { opacity: 1, y: 0, scale: 1, duration: 0.7, stagger: 0.05, ease: 'power3.out', overwrite: true }),
+    })
+  }, { scope: gridRef, dependencies: [activeSection], revertOnUpdate: true })
+
+  // Panel de conversión: entra al hacer scroll.
+  useGSAP(() => {
+    if (!converterRef.current || reducirMovimiento()) return
+    gsap.from(converterRef.current, {
+      y: 50, opacity: 0, duration: 1,
+      scrollTrigger: { trigger: converterRef.current, start: 'top 88%', once: true },
+    })
+  }, { scope: converterRef })
 
   // Liberar la URL temporal de la vista previa anterior (evita fugas de memoria).
   useEffect(() => {
@@ -971,7 +1001,7 @@ function App() {
     return null
   }
 
-  const { getRootProps, getInputProps, isDragActive } = useDropzone({
+  const { getRootProps, getInputProps, isDragActive, open: abrirSelectorArchivo } = useDropzone({
     accept: selectedTool.acceptTypes,
     multiple: selectedTool.isMultiFile || userSettings.batchSize > 1,
     maxFiles: userSettings.batchSize,
@@ -1206,6 +1236,7 @@ function App() {
           paginas: splitPages,
         }, (progress, message) => setConversionState({ status: 'converting', progress, message }))
         for (const r of resultados) saveAs(r.blob, nombreSeguro(r.filename))
+        setArchivosDescargados(resultados.length)
       } else {
         // Solo se cobra el cupo cuando de verdad se va a usar el servidor.
         MonetizationService.incrementConversion(isRegistered, user?.uid)
@@ -1215,6 +1246,7 @@ function App() {
 
         setConversionState({ status: 'downloading', progress: 92, message: 'Descargando resultado...' })
 
+        setArchivosDescargados(listos.length)
         const baseName = selectedFile?.name.replace(/\.[^/.]+$/, '') || 'archivo_convertido'
         for (const listo of listos) {
           const blob = await descargar(listo.url)
@@ -1367,23 +1399,6 @@ function App() {
       case 'data-convert': return 'Datos'
       case 'design-convert': return 'Diseño y CAD'
       default: return 'Todas las Herramientas'
-    }
-  }
-
-  const getSectionIcon = (category: string) => {
-    switch (category) {
-      case 'from-pdf': return FileText
-      case 'to-pdf': return FileText
-      case 'optimize': return Settings
-      case 'image-convert': return Image
-      case 'pdf-tools': return Combine
-      case 'media-convert': return Film
-      case 'document-convert': return FileSpreadsheet
-      case 'ebook-convert': return BookOpen
-      case 'archive-convert': return Archive
-      case 'data-convert': return Database
-      case 'design-convert': return Layers
-      default: return Grid
     }
   }
 
@@ -1551,13 +1566,17 @@ function App() {
 
 
   return (
-    <div className="min-h-screen transition-colors duration-300" style={{ background: isDarkMode ? 'linear-gradient(to bottom right, #0f172a, #1e293b, #334155)' : 'linear-gradient(to bottom right, #dbeafe, #ffffff, #faf5ff)' }}>
+    <div className="bg-app min-h-screen overflow-x-clip transition-colors duration-300">
       {/* Navigation Bar - Fixed position */}
-      <div className="fixed top-0 left-0 right-0 z-50 border-b transition-colors duration-300" style={{ backgroundColor: 'var(--bg-secondary)', borderColor: 'var(--border-primary)', backdropFilter: 'blur(8px)' }}>
-        <div className="container mx-auto px-4 max-w-4xl">
+      <div className="fixed top-0 left-0 right-0 z-50 border-b transition-colors duration-300" style={{ backgroundColor: 'color-mix(in srgb, var(--bg-primary) 72%, transparent)', borderColor: 'var(--border-primary)', backdropFilter: 'saturate(160%) blur(14px)', WebkitBackdropFilter: 'saturate(160%) blur(14px)' }}>
+        <div className="container mx-auto px-4 sm:px-6 max-w-6xl">
           <div className="flex items-center justify-between py-3 gap-2">
-            {/* Left side controls - Menu + Dark Mode Toggle */}
-            <div className="flex items-center gap-1.5 sm:gap-2">
+            {/* Left side controls - Logo + Menu + Dark Mode Toggle */}
+            <div className="flex items-center gap-1.5 sm:gap-3">
+              <a href="#" onClick={(e) => { e.preventDefault(); window.scrollTo({ top: 0, behavior: 'smooth' }) }} className="mr-1 flex items-center gap-2 font-semibold tracking-tight" style={{ color: 'var(--text-primary)' }} aria-label="ConvertPro, ir al inicio">
+                <img src="/favicon.svg" alt="" className="h-7 w-7" />
+                <span className="hidden text-[0.95rem] md:inline">ConvertPro</span>
+              </a>
               {/* Navigation - Desktop/Mobile Adaptive */}
               {isMobileView ? (
                 // Mobile Menu
@@ -1754,6 +1773,8 @@ function App() {
                   color: showHistory ? '#3b82f6' : (isDarkMode ? '#e5e7eb' : '#6b7280')
                 }}
                 title="Historial de conversiones"
+                aria-label="Historial de conversiones"
+                aria-expanded={showHistory}
               >
                 <History className="h-4 w-4" />
               </button>
@@ -1767,6 +1788,8 @@ function App() {
                   color: showSettings ? '#3b82f6' : (isDarkMode ? '#e5e7eb' : '#6b7280')
                 }}
                 title="Configuración"
+                aria-label="Configuración"
+                aria-expanded={showSettings}
               >
                 <Settings className="h-4 w-4" />
               </button>
@@ -1777,9 +1800,8 @@ function App() {
               ) : (
                 <button
                   onClick={() => setShowLoginModal(true)}
-                  className="flex items-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs sm:text-sm font-medium transition-colors flex-shrink-0"
+                  className="btn-primary !rounded-xl !px-3 sm:!px-4 !py-1.5 sm:!py-2 text-xs sm:text-sm flex-shrink-0"
                 >
-                  <Upload className="w-3 h-3 sm:w-4 sm:h-4" />
                   <span className="hidden xs:inline">Registrarse</span>
                   <span className="xs:hidden">Entrar</span>
                 </button>
@@ -1988,572 +2010,53 @@ function App() {
         </div>
       )}
 
-      <div className="container mx-auto px-3 sm:px-4 py-6 sm:py-8 max-w-4xl pt-44 sm:pt-48 md:pt-52">
+      <main className="container mx-auto px-4 sm:px-6 py-6 sm:py-8 max-w-6xl pt-40 sm:pt-44 md:pt-48">
 
-        {/* Hero Section */}
-        <section className="text-center mb-8 sm:mb-12 md:mb-16 relative overflow-hidden">
-          {/* Background elements */}
-          <div className="absolute inset-0 -z-10">
-            <div className={`absolute top-10 left-10 w-20 h-20 rounded-full blur-xl ${isDarkMode ? 'bg-blue-500/20' : 'bg-blue-400/30'}`}></div>
-            <div className={`absolute bottom-10 right-10 w-32 h-32 rounded-full blur-xl ${isDarkMode ? 'bg-purple-500/20' : 'bg-purple-400/30'}`}></div>
-            <div className={`absolute top-1/2 left-1/2 w-40 h-40 rounded-full blur-2xl ${isDarkMode ? 'bg-green-500/10' : 'bg-green-400/20'} -translate-x-1/2 -translate-y-1/2`}></div>
+        <Hero
+          totalFormatos={60}
+          totalLocales={HERRAMIENTAS_LOCALES_TOTAL}
+          onElegirArchivo={() => {
+            document.getElementById('conversion-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+            setTimeout(() => abrirSelectorArchivo(), 450)
+          }}
+          onVerHerramientas={() => document.getElementById('herramientas')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+        />
+
+        {/* Tool Selector */}
+        <section id="herramientas" className="mb-12 scroll-mt-40 sm:mb-16" aria-labelledby="herramientas-titulo">
+          <div className="mb-6 flex flex-col items-start justify-between gap-2 sm:flex-row sm:items-end">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.18em]" style={{ color: 'var(--accent)' }}>Herramientas</p>
+              <h2 id="herramientas-titulo" className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl" style={{ color: 'var(--text-primary)' }}>
+                {getSectionTitle(activeSection)}
+              </h2>
+            </div>
+            <p className="text-sm" style={{ color: 'var(--text-tertiary)' }}>
+              {getFilteredTools(activeSection).length} herramientas · elige una y suelta tu archivo
+            </p>
           </div>
 
-          <div className="mb-6 sm:mb-8 relative">
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.8 }}
-              className="flex items-center justify-center mb-4 sm:mb-6"
-            >
-              <motion.div
-                initial={{ scale: 0, rotate: -180 }}
-                animate={{ scale: 1, rotate: 0 }}
-                transition={{ duration: 0.8, type: "spring" }}
-                className="bg-gradient-to-r from-blue-600 to-purple-600 p-2 sm:p-3 rounded-lg sm:rounded-xl mr-3 sm:mr-4 shadow-lg"
-              >
-                <Grid className="h-6 w-6 sm:h-8 sm:w-8 text-white" />
-              </motion.div>
-              <h1 className="text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-bold bg-gradient-to-r from-blue-600 via-purple-600 to-green-600 bg-clip-text text-transparent">
-                ConvertPro
-              </h1>
-            </motion.div>
-
-            <motion.p
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.8, delay: 0.2 }}
-              className="text-base sm:text-lg md:text-xl lg:text-2xl max-w-3xl mx-auto leading-relaxed mb-6 sm:mb-8 px-2"
-              style={{ color: 'var(--text-secondary)' }}
-            >
-              El conversor de archivos más completo.{' '}
-              <span className="font-semibold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
-                Más de 60 formatos
-              </span>{' '}
-              soportados
-            </motion.p>
-
-            {/* Statistics */}
-            <motion.div
-              initial={{ opacity: 0, scale: 0.8 }}
-              animate={{ opacity: 1, scale: 1 }}
-              transition={{ duration: 0.8, delay: 0.4 }}
-              className="grid grid-cols-2 md:grid-cols-4 gap-4 sm:gap-6 max-w-2xl mx-auto mb-6 sm:mb-8 px-2"
-            >
-              <div className="text-center">
-                <div className="text-2xl sm:text-3xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">60+</div>
-                <div className="text-xs sm:text-sm" style={{ color: 'var(--text-tertiary)' }}>Formatos</div>
+          <div ref={gridRef} className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
+            {getFilteredTools(activeSection).map((tool) => (
+              <div key={tool.id} className="tool-item h-full">
+                <ToolCard
+                  nombre={tool.name}
+                  descripcion={tool.description}
+                  entrada={tool.inputFormat}
+                  salida={tool.outputFormat}
+                  categoria={tool.category}
+                  Icono={tool.icon}
+                  seleccionada={selectedTool.id === tool.id}
+                  local={esHerramientaLocal(tool.id)}
+                  onSelect={() => selectTool(tool)}
+                />
               </div>
-              <div className="text-center">
-                <div className="text-2xl sm:text-3xl font-bold bg-gradient-to-r from-green-600 to-blue-600 bg-clip-text text-transparent">100%</div>
-                <div className="text-xs sm:text-sm" style={{ color: 'var(--text-tertiary)' }}>Gratis</div>
-              </div>
-              <div className="text-center">
-                <div className="text-2xl sm:text-3xl font-bold bg-gradient-to-r from-purple-600 to-pink-600 bg-clip-text text-transparent">⚡</div>
-                <div className="text-xs sm:text-sm" style={{ color: 'var(--text-tertiary)' }}>Rápido</div>
-              </div>
-              <div className="text-center">
-                <div className="text-2xl sm:text-3xl font-bold bg-gradient-to-r from-orange-600 to-red-600 bg-clip-text text-transparent">🔒</div>
-                <div className="text-xs sm:text-sm" style={{ color: 'var(--text-tertiary)' }}>Seguro</div>
-              </div>
-            </motion.div>
-
-            {/* Features badges */}
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.8, delay: 0.6 }}
-              className="flex flex-wrap justify-center gap-2 sm:gap-3 max-w-3xl mx-auto px-2"
-            >
-              {['PDF ↔ Word', 'Video → MP3', 'HEIC → JPG', 'EPUB → PDF', 'Merge PDFs', 'Split PDFs'].map((feature, index) => (
-                <motion.span
-                  key={feature}
-                  initial={{ opacity: 0, scale: 0.8 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  transition={{ duration: 0.5, delay: 0.7 + index * 0.1 }}
-                  whileHover={{ scale: 1.05 }}
-                  className="px-3 sm:px-4 py-1.5 sm:py-2 rounded-full text-xs sm:text-sm font-medium"
-                  style={{
-                    backgroundColor: isDarkMode ? 'rgba(59, 130, 246, 0.1)' : 'rgba(59, 130, 246, 0.1)',
-                    color: 'rgb(59, 130, 246)',
-                    border: '1px solid rgba(59, 130, 246, 0.2)'
-                  }}
-                >
-                  {feature}
-                </motion.span>
-              ))}
-            </motion.div>
+            ))}
           </div>
         </section>
 
-        {/* Tool Selector */}
-        <div className="mb-8 sm:mb-10">
-          <div className="rounded-xl sm:rounded-2xl border p-4 sm:p-6 md:p-8 transition-all duration-300" style={{ backgroundColor: 'var(--bg-secondary)', borderColor: 'var(--border-primary)', boxShadow: 'var(--shadow-lg)' }}>
-            <div className="flex items-center justify-center mb-6 sm:mb-8">
-              {(() => {
-                const SectionIcon = getSectionIcon(activeSection)
-                return (
-                  <>
-                    <SectionIcon className="h-5 w-5 sm:h-6 sm:w-6 mr-2 sm:mr-3" style={{ color: 'var(--text-primary)' }} />
-                    <h2 className="text-xl sm:text-2xl font-bold" style={{ color: 'var(--text-primary)' }}>
-                      {getSectionTitle(activeSection)}
-                    </h2>
-                  </>
-                )
-              })()}
-            </div>
-
-            {/* Tools Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
-              {getFilteredTools(activeSection).map((tool, index) => {
-                const IconComponent = tool.icon
-                const isSelected = selectedTool.id === tool.id
-
-                // Determine color scheme based on category
-                const getColorScheme = () => {
-                  switch (tool.category) {
-                    case 'from-pdf':
-                    case 'to-pdf':
-                      return {
-                        border: isSelected ? '#3b82f6' : 'var(--border-secondary)',
-                        bg: isSelected ? (isDarkMode ? '#1e3a8a20' : '#dbeafe') : 'var(--bg-tertiary)',
-                        icon: isSelected ? '#3b82f6' : 'var(--text-tertiary)'
-                      }
-                    case 'optimize':
-                      return {
-                        border: isSelected ? '#ea580c' : 'var(--border-secondary)',
-                        bg: isSelected ? (isDarkMode ? '#ea580c20' : '#fed7aa') : 'var(--bg-tertiary)',
-                        icon: isSelected ? '#ea580c' : 'var(--text-tertiary)'
-                      }
-                    case 'image-convert':
-                      return {
-                        border: isSelected ? '#7c3aed' : 'var(--border-secondary)',
-                        bg: isSelected ? (isDarkMode ? '#7c3aed20' : '#e9d5ff') : 'var(--bg-tertiary)',
-                        icon: isSelected ? '#7c3aed' : 'var(--text-tertiary)'
-                      }
-                    case 'pdf-tools':
-                      return {
-                        border: isSelected ? '#059669' : 'var(--border-secondary)',
-                        bg: isSelected ? (isDarkMode ? '#05966920' : '#d1fae5') : 'var(--bg-tertiary)',
-                        icon: isSelected ? '#059669' : 'var(--text-tertiary)'
-                      }
-                    case 'media-convert':
-                      return {
-                        border: isSelected ? '#dc2626' : 'var(--border-secondary)',
-                        bg: isSelected ? (isDarkMode ? '#dc262620' : '#fee2e2') : 'var(--bg-tertiary)',
-                        icon: isSelected ? '#dc2626' : 'var(--text-tertiary)'
-                      }
-                    case 'document-convert':
-                      return {
-                        border: isSelected ? '#0891b2' : 'var(--border-secondary)',
-                        bg: isSelected ? (isDarkMode ? '#0891b220' : '#cffafe') : 'var(--bg-tertiary)',
-                        icon: isSelected ? '#0891b2' : 'var(--text-tertiary)'
-                      }
-                    case 'ebook-convert':
-                      return {
-                        border: isSelected ? '#9333ea' : 'var(--border-secondary)',
-                        bg: isSelected ? (isDarkMode ? '#9333ea20' : '#f3e8ff') : 'var(--bg-tertiary)',
-                        icon: isSelected ? '#9333ea' : 'var(--text-tertiary)'
-                      }
-                    case 'archive-convert':
-                      return {
-                        border: isSelected ? '#65a30d' : 'var(--border-secondary)',
-                        bg: isSelected ? (isDarkMode ? '#65a30d20' : '#ecfccb') : 'var(--bg-tertiary)',
-                        icon: isSelected ? '#65a30d' : 'var(--text-tertiary)'
-                      }
-                    case 'data-convert':
-                      return {
-                        border: isSelected ? '#be185d' : 'var(--border-secondary)',
-                        bg: isSelected ? (isDarkMode ? '#be185d20' : '#fce7f3') : 'var(--bg-tertiary)',
-                        icon: isSelected ? '#be185d' : 'var(--text-tertiary)'
-                      }
-                    case 'design-convert':
-                      return {
-                        border: isSelected ? '#ca8a04' : 'var(--border-secondary)',
-                        bg: isSelected ? (isDarkMode ? '#ca8a0420' : '#fef3c7') : 'var(--bg-tertiary)',
-                        icon: isSelected ? '#ca8a04' : 'var(--text-tertiary)'
-                      }
-                    default:
-                      return {
-                        border: isSelected ? '#3b82f6' : 'var(--border-secondary)',
-                        bg: isSelected ? (isDarkMode ? '#1e3a8a20' : '#dbeafe') : 'var(--bg-tertiary)',
-                        icon: isSelected ? '#3b82f6' : 'var(--text-tertiary)'
-                      }
-                  }
-                }
-
-                const colors = getColorScheme()
-
-                return (
-                  <motion.button
-                    key={tool.id}
-                    onClick={() => selectTool(tool)}
-                    className={`p-3 sm:p-4 rounded-lg border-2 text-left min-h-[60px] sm:min-h-[70px] ${
-                      isSelected
-                        ? 'shadow-lg'
-                        : 'border-transparent hover:border-gray-300 hover:shadow-md'
-                    }`}
-                    style={{
-                      backgroundColor: colors.bg,
-                      borderColor: colors.border
-                    }}
-                    initial={{ opacity: 0, y: 20 }}
-                    animate={{
-                      opacity: 1,
-                      y: 0,
-                      scale: isSelected ? 1.05 : 1,
-                      boxShadow: isSelected
-                        ? "0 15px 35px rgba(0,0,0,0.2)"
-                        : "0 4px 15px rgba(0,0,0,0.1)"
-                    }}
-                    transition={{
-                      duration: 0.3,
-                      delay: index * 0.1,
-                      ease: "easeOut"
-                    }}
-                    whileHover={{
-                      scale: 1.03,
-                      y: -5,
-                      boxShadow: "0 10px 25px rgba(0,0,0,0.15)",
-                      transition: { duration: 0.2 }
-                    }}
-                    whileTap={{
-                      scale: 0.98,
-                      transition: { duration: 0.1 }
-                    }}
-                  >
-                    {tool.category === 'optimize' || tool.category === 'image-convert' || tool.category === 'pdf-tools' || tool.category === 'media-convert' || tool.category === 'document-convert' || tool.category === 'ebook-convert' || tool.category === 'archive-convert' || tool.category === 'data-convert' || tool.category === 'design-convert' ? (
-                      <motion.div
-                        className="flex items-center mb-1.5 sm:mb-2"
-                        initial={{ opacity: 0, x: -10 }}
-                        animate={{ opacity: 1, x: 0 }}
-                        transition={{ duration: 0.4, delay: 0.2 }}
-                      >
-                        <motion.div
-                          initial={{ rotate: -180, scale: 0 }}
-                          animate={{ rotate: 0, scale: 1 }}
-                          transition={{ duration: 0.5, delay: 0.3 }}
-                        >
-                          <IconComponent className="h-4 w-4 sm:h-5 sm:w-5 mr-2" style={{ color: colors.icon }} />
-                        </motion.div>
-                        <motion.div
-                          className="flex items-center space-x-2"
-                          initial={{ opacity: 0 }}
-                          animate={{ opacity: 1 }}
-                          transition={{ duration: 0.3, delay: 0.4 }}
-                        >
-                          <span
-                            className="font-medium text-sm sm:text-base"
-                            style={{ color: 'var(--text-primary)' }}
-                          >
-                            {tool.name}
-                          </span>
-                        </motion.div>
-                      </motion.div>
-                    ) : (
-                      <motion.div
-                        className="flex items-center justify-between mb-2"
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        transition={{ duration: 0.4, delay: 0.2 }}
-                      >
-                        <motion.div
-                          className="flex items-center"
-                          initial={{ x: -20, opacity: 0 }}
-                          animate={{ x: 0, opacity: 1 }}
-                          transition={{ duration: 0.4, delay: 0.3 }}
-                        >
-                          {/* Source Icon */}
-                          {tool.inputFormat === 'pdf' ? (
-                            <motion.svg
-                              className="h-4 w-4 sm:h-5 sm:w-5 mr-1.5 sm:mr-2"
-                              style={{ fill: colors.icon }}
-                              xmlns="http://www.w3.org/2000/svg"
-                              viewBox="0 0 24 24"
-                              initial={{ scale: 0, rotate: -90 }}
-                              animate={{ scale: 1, rotate: 0 }}
-                              transition={{ duration: 0.4, delay: 0.4 }}
-                              whileHover={{ scale: 1.1, rotate: 5 }}
-                            >
-                              <motion.path
-                                d="M19 3H5C3.9 3 3 3.9 3 5V19C3 20.1 3.9 21 5 21H19C20.1 21 21 20.1 21 19V5C21 3.9 20.1 3 19 3M9.5 11.5C9.5 12.3 8.8 13 8 13H7V15H5.5V9H8C8.8 9 9.5 9.7 9.5 10.5V11.5M14.5 13.5C14.5 14.3 13.8 15 13 15H10.5V9H13C13.8 9 14.5 9.7 14.5 10.5V13.5M18.5 10.5H17V11.5H18.5V13H17V15H15.5V9H18.5V10.5M12 10.5H13V13.5H12V10.5M7 10.5H8V11.5H7V10.5Z"
-                                initial={{ pathLength: 0 }}
-                                animate={{ pathLength: 1 }}
-                                transition={{ duration: 0.6, delay: 0.5 }}
-                              />
-                            </motion.svg>
-                          ) : tool.inputFormat === 'docx' ? (
-                            <motion.svg
-                              className="h-4 w-4 sm:h-5 sm:w-5 mr-1.5 sm:mr-2"
-                              style={{ fill: colors.icon }}
-                              xmlns="http://www.w3.org/2000/svg"
-                              viewBox="0 0 24 24"
-                              initial={{ scale: 0, rotate: -90 }}
-                              animate={{ scale: 1, rotate: 0 }}
-                              transition={{ duration: 0.4, delay: 0.4 }}
-                              whileHover={{ scale: 1.1, rotate: 5 }}
-                            >
-                              <motion.path
-                                d="M14,2H6A2,2 0 0,0 4,4V20A2,2 0 0,0 6,22H18A2,2 0 0,0 20,20V8L14,2M15.2,20H13.8L12,13.2L10.2,20H8.8L6.6,11H8.1L9.5,17.8L11.3,11H12.6L14.4,17.8L15.8,11H17.3L15.2,20M13,9V3.5L18.5,9H13Z"
-                                initial={{ pathLength: 0 }}
-                                animate={{ pathLength: 1 }}
-                                transition={{ duration: 0.6, delay: 0.5 }}
-                              />
-                            </motion.svg>
-                          ) : tool.inputFormat === 'xlsx' ? (
-                            <motion.svg
-                              className="h-4 w-4 sm:h-5 sm:w-5 mr-1.5 sm:mr-2"
-                              style={{ fill: colors.icon }}
-                              xmlns="http://www.w3.org/2000/svg"
-                              viewBox="0 0 24 24"
-                              initial={{ scale: 0, rotate: -90 }}
-                              animate={{ scale: 1, rotate: 0 }}
-                              transition={{ duration: 0.4, delay: 0.4 }}
-                              whileHover={{ scale: 1.1, rotate: 5 }}
-                            >
-                              <motion.path
-                                d="M21.17 3.25Q21.5 3.25 21.76 3.5 22 3.74 22 4.08V19.92Q22 20.26 21.76 20.5 21.5 20.75 21.17 20.75H7.83Q7.5 20.75 7.24 20.5 7 20.26 7 19.92V17H2.83Q2.5 17 2.24 16.76 2 16.5 2 16.17V7.83Q2 7.5 2.24 7.24 2.5 7 2.83 7H7V4.08Q7 3.74 7.24 3.5 7.5 3.25 7.83 3.25M7 13.06L8.18 15.28H9.97L8 12.06L9.93 8.89H8.22L7.13 10.9L7.09 10.96L7.06 11.03Q6.8 10.5 6.5 9.96 6.25 9.43 5.97 8.89H4.16L6.05 12.08L4 15.28H5.78M13.88 19.5V17H8.25V19.5M13.88 15.75V12.63H12V15.75M13.88 11.38V8.25H12V11.38M13.88 7V4.5H8.25V7M20.75 19.5V17H15.13V19.5M20.75 15.75V12.63H15.13V15.75M20.75 11.38V8.25H15.13V11.38M20.75 7V4.5H15.13V7Z"
-                                initial={{ pathLength: 0 }}
-                                animate={{ pathLength: 1 }}
-                                transition={{ duration: 0.6, delay: 0.5 }}
-                              />
-                            </motion.svg>
-                          ) : tool.inputFormat === 'pptx' ? (
-                            <motion.svg
-                              className="h-4 w-4 sm:h-5 sm:w-5 mr-1.5 sm:mr-2"
-                              style={{ fill: colors.icon }}
-                              xmlns="http://www.w3.org/2000/svg"
-                              viewBox="0 0 24 24"
-                              initial={{ scale: 0, rotate: -90 }}
-                              animate={{ scale: 1, rotate: 0 }}
-                              transition={{ duration: 0.4, delay: 0.4 }}
-                              whileHover={{ scale: 1.1, rotate: 5 }}
-                            >
-                              <motion.path
-                                d="M13.25 3.25Q14.46 3.25 15.58 3.56 16.7 3.88 17.67 4.45 18.64 5 19.44 5.81 20.23 6.61 20.8 7.58 21.38 8.55 21.69 9.67 22 10.79 22 12 22 13.21 21.69 14.33 21.38 15.45 20.8 16.42 20.23 17.39 19.44 18.19 18.64 19 17.67 19.55 16.7 20.13 15.58 20.44 14.46 20.75 13.25 20.75 12.18 20.75 11.15 20.5 10.12 20.24 9.2 19.76 8.28 19.27 7.5 18.58 6.69 17.88 6.07 17H2.83Q2.5 17 2.24 16.76 2 16.5 2 16.17V7.83Q2 7.5 2.24 7.25 2.5 7 2.83 7H6.07Q6.69 6.12 7.5 5.42 8.28 4.72 9.2 4.24 10.13 3.76 11.15 3.5 12.18 3.25 13.25 3.25M13.88 4.53V11.37H20.72Q20.6 10 20.03 8.81 19.46 7.62 18.55 6.7 17.64 5.79 16.43 5.22 15.23 4.65 13.88 4.53M9.5 10.84Q9.5 10.27 9.3 9.87 9.11 9.46 8.78 9.21 8.45 8.95 8 8.84 7.55 8.72 7 8.72H4.37V15.27H5.91V13H6.94Q7.42 13 7.87 12.84 8.33 12.7 8.69 12.43 9.05 12.17 9.27 11.76 9.5 11.36 9.5 10.84M13.25 19.5Q14.23 19.5 15.14 19.26 16.04 19 16.85 18.58 17.66 18.13 18.33 17.5 19 16.89 19.5 16.13 20 15.36 20.33 14.47 20.64 13.58 20.72 12.62H12.64V4.53Q11.19 4.65 9.91 5.29 8.63 5.93 7.67 7H11.17Q11.5 7 11.76 7.25 12 7.5 12 7.83V16.17Q12 16.5 11.76 16.76 11.5 17 11.17 17H7.67Q8.2 17.6 8.84 18.06 9.5 18.5 10.19 18.84 10.91 19.17 11.68 19.33 12.45 19.5 13.25 19.5M6.85 10Q7.32 10 7.61 10.19 7.89 10.38 7.89 10.89 7.89 11.11 7.79 11.25 7.69 11.39 7.53 11.5 7.37 11.57 7.18 11.6 7 11.64 6.8 11.64H5.91V10H6.85Z"
-                                initial={{ pathLength: 0 }}
-                                animate={{ pathLength: 1 }}
-                                transition={{ duration: 0.6, delay: 0.5 }}
-                              />
-                            </motion.svg>
-                          ) : tool.inputFormat === 'html' ? (
-                            <motion.svg
-                              className="h-4 w-4 sm:h-5 sm:w-5 mr-1.5 sm:mr-2"
-                              style={{ fill: colors.icon }}
-                              xmlns="http://www.w3.org/2000/svg"
-                              viewBox="0 0 24 24"
-                              initial={{ scale: 0, rotate: -90 }}
-                              animate={{ scale: 1, rotate: 0 }}
-                              transition={{ duration: 0.4, delay: 0.4 }}
-                              whileHover={{ scale: 1.1, rotate: 5 }}
-                            >
-                              <motion.path
-                                d="M12,17.56L16.07,16.43L16.62,10.33H9.38L9.2,8.3H16.8L17,6.31H7L7.56,12.32H14.45L14.22,14.9L12,15.5L9.78,14.9L9.64,13.24H7.64L7.93,16.43L12,17.56M4.07,3H19.93L18.5,19.2L12,21L5.5,19.2L4.07,3Z"
-                                initial={{ pathLength: 0 }}
-                                animate={{ pathLength: 1 }}
-                                transition={{ duration: 0.6, delay: 0.5 }}
-                              />
-                            </motion.svg>
-                          ) : (tool.inputFormat === 'jpg' || tool.inputFormat === 'image') ? (
-                            <motion.svg
-                              className="h-4 w-4 sm:h-5 sm:w-5 mr-1.5 sm:mr-2"
-                              style={{ fill: colors.icon }}
-                              xmlns="http://www.w3.org/2000/svg"
-                              viewBox="0 0 24 24"
-                              initial={{ scale: 0, rotate: -90 }}
-                              animate={{ scale: 1, rotate: 0 }}
-                              transition={{ duration: 0.4, delay: 0.4 }}
-                              whileHover={{ scale: 1.1, rotate: 5 }}
-                            >
-                              <motion.path
-                                d="M19 3H5C3.9 3 3 3.9 3 5V19C3 20.1 3.9 21 5 21H19C20.1 21 21 20.1 21 19V5C21 3.9 20.1 3 19 3M9 13.5C9 14.6 8.1 15 7 15S5 14.6 5 13.5V12H6.5V13.5H7.5V9H9V13.5M14 11.5C14 12.3 13.3 13 12.5 13H11.5V15H10V9H12.5C13.3 9 14 9.7 14 10.5V11.5M19 10.5H16.5V13.5H17.5V12H19V13.7C19 14.4 18.5 15 17.7 15H16.4C15.6 15 15.1 14.3 15.1 13.7V10.4C15 9.7 15.5 9 16.3 9H17.6C18.4 9 18.9 9.7 18.9 10.3V10.5M11.5 10.5H12.5V11.5H11.5V10.5Z"
-                                initial={{ pathLength: 0 }}
-                                animate={{ pathLength: 1 }}
-                                transition={{ duration: 0.6, delay: 0.5 }}
-                              />
-                            </motion.svg>
-                          ) : (
-                            <IconComponent className="h-4 w-4 sm:h-5 sm:w-5 mr-1.5 sm:mr-2" style={{ color: colors.icon }} />
-                          )}
-                          <motion.div
-                            className="flex items-center space-x-2"
-                            initial={{ opacity: 0 }}
-                            animate={{ opacity: 1 }}
-                            transition={{ duration: 0.3, delay: 0.5 }}
-                          >
-                            <span
-                              className="font-medium text-sm sm:text-base"
-                              style={{ color: 'var(--text-primary)' }}
-                            >
-                              {tool.name}
-                            </span>
-                          </motion.div>
-                        </motion.div>
-
-                        {/* Arrow Animation */}
-                        <motion.div
-                          className="flex items-center mx-2"
-                          initial={{ opacity: 0, scale: 0 }}
-                          animate={{ opacity: 1, scale: 1 }}
-                          transition={{ duration: 0.3, delay: 0.6 }}
-                        >
-                          <motion.svg
-                            className="h-4 w-4"
-                            style={{ fill: colors.icon }}
-                            xmlns="http://www.w3.org/2000/svg"
-                            viewBox="0 0 24 24"
-                            initial={{ x: -10 }}
-                            animate={{ x: 0 }}
-                            transition={{
-                              duration: 0.5,
-                              delay: 0.7,
-                              repeat: Infinity,
-                              repeatType: "reverse",
-                              repeatDelay: 2
-                            }}
-                          >
-                            <path d="M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z" />
-                          </motion.svg>
-                        </motion.div>
-
-                        {/* Target Icon */}
-                        <motion.div
-                          initial={{ x: 20, opacity: 0 }}
-                          animate={{ x: 0, opacity: 1 }}
-                          transition={{ duration: 0.4, delay: 0.6 }}
-                        >
-                          {tool.outputFormat === 'pdf' ? (
-                            <motion.svg
-                              className="h-5 w-5"
-                              style={{ fill: colors.icon }}
-                              xmlns="http://www.w3.org/2000/svg"
-                              viewBox="0 0 24 24"
-                              initial={{ scale: 0, rotate: 90 }}
-                              animate={{ scale: 1, rotate: 0 }}
-                              transition={{ duration: 0.4, delay: 0.7 }}
-                              whileHover={{ scale: 1.1, rotate: -5 }}
-                            >
-                              <motion.path
-                                d="M19 3H5C3.9 3 3 3.9 3 5V19C3 20.1 3.9 21 5 21H19C20.1 21 21 20.1 21 19V5C21 3.9 20.1 3 19 3M9.5 11.5C9.5 12.3 8.8 13 8 13H7V15H5.5V9H8C8.8 9 9.5 9.7 9.5 10.5V11.5M14.5 13.5C14.5 14.3 13.8 15 13 15H10.5V9H13C13.8 9 14.5 9.7 14.5 10.5V13.5M18.5 10.5H17V11.5H18.5V13H17V15H15.5V9H18.5V10.5M12 10.5H13V13.5H12V10.5M7 10.5H8V11.5H7V10.5Z"
-                                initial={{ pathLength: 0 }}
-                                animate={{ pathLength: 1 }}
-                                transition={{ duration: 0.6, delay: 0.8 }}
-                              />
-                            </motion.svg>
-                          ) : tool.outputFormat === 'docx' ? (
-                            <motion.svg
-                              className="h-5 w-5"
-                              style={{ fill: colors.icon }}
-                              xmlns="http://www.w3.org/2000/svg"
-                              viewBox="0 0 24 24"
-                              initial={{ scale: 0, rotate: 90 }}
-                              animate={{ scale: 1, rotate: 0 }}
-                              transition={{ duration: 0.4, delay: 0.7 }}
-                              whileHover={{ scale: 1.1, rotate: -5 }}
-                            >
-                              <motion.path
-                                d="M14,2H6A2,2 0 0,0 4,4V20A2,2 0 0,0 6,22H18A2,2 0 0,0 20,20V8L14,2M15.2,20H13.8L12,13.2L10.2,20H8.8L6.6,11H8.1L9.5,17.8L11.3,11H12.6L14.4,17.8L15.8,11H17.3L15.2,20M13,9V3.5L18.5,9H13Z"
-                                initial={{ pathLength: 0 }}
-                                animate={{ pathLength: 1 }}
-                                transition={{ duration: 0.6, delay: 0.8 }}
-                              />
-                            </motion.svg>
-                          ) : tool.outputFormat === 'xlsx' ? (
-                            <motion.svg
-                              className="h-5 w-5"
-                              style={{ fill: colors.icon }}
-                              xmlns="http://www.w3.org/2000/svg"
-                              viewBox="0 0 24 24"
-                              initial={{ scale: 0, rotate: 90 }}
-                              animate={{ scale: 1, rotate: 0 }}
-                              transition={{ duration: 0.4, delay: 0.7 }}
-                              whileHover={{ scale: 1.1, rotate: -5 }}
-                            >
-                              <motion.path
-                                d="M21.17 3.25Q21.5 3.25 21.76 3.5 22 3.74 22 4.08V19.92Q22 20.26 21.76 20.5 21.5 20.75 21.17 20.75H7.83Q7.5 20.75 7.24 20.5 7 20.26 7 19.92V17H2.83Q2.5 17 2.24 16.76 2 16.5 2 16.17V7.83Q2 7.5 2.24 7.24 2.5 7 2.83 7H7V4.08Q7 3.74 7.24 3.5 7.5 3.25 7.83 3.25M7 13.06L8.18 15.28H9.97L8 12.06L9.93 8.89H8.22L7.13 10.9L7.09 10.96L7.06 11.03Q6.8 10.5 6.5 9.96 6.25 9.43 5.97 8.89H4.16L6.05 12.08L4 15.28H5.78M13.88 19.5V17H8.25V19.5M13.88 15.75V12.63H12V15.75M13.88 11.38V8.25H12V11.38M13.88 7V4.5H8.25V7M20.75 19.5V17H15.13V19.5M20.75 15.75V12.63H15.13V15.75M20.75 11.38V8.25H15.13V11.38M20.75 7V4.5H15.13V7Z"
-                                initial={{ pathLength: 0 }}
-                                animate={{ pathLength: 1 }}
-                                transition={{ duration: 0.6, delay: 0.8 }}
-                              />
-                            </motion.svg>
-                          ) : tool.outputFormat === 'pptx' ? (
-                            <motion.svg
-                              className="h-5 w-5"
-                              style={{ fill: colors.icon }}
-                              xmlns="http://www.w3.org/2000/svg"
-                              viewBox="0 0 24 24"
-                              initial={{ scale: 0, rotate: 90 }}
-                              animate={{ scale: 1, rotate: 0 }}
-                              transition={{ duration: 0.4, delay: 0.7 }}
-                              whileHover={{ scale: 1.1, rotate: -5 }}
-                            >
-                              <motion.path
-                                d="M13.25 3.25Q14.46 3.25 15.58 3.56 16.7 3.88 17.67 4.45 18.64 5 19.44 5.81 20.23 6.61 20.8 7.58 21.38 8.55 21.69 9.67 22 10.79 22 12 22 13.21 21.69 14.33 21.38 15.45 20.8 16.42 20.23 17.39 19.44 18.19 18.64 19 17.67 19.55 16.7 20.13 15.58 20.44 14.46 20.75 13.25 20.75 12.18 20.75 11.15 20.5 10.12 20.24 9.2 19.76 8.28 19.27 7.5 18.58 6.69 17.88 6.07 17H2.83Q2.5 17 2.24 16.76 2 16.5 2 16.17V7.83Q2 7.5 2.24 7.25 2.5 7 2.83 7H6.07Q6.69 6.12 7.5 5.42 8.28 4.72 9.2 4.24 10.13 3.76 11.15 3.5 12.18 3.25 13.25 3.25M13.88 4.53V11.37H20.72Q20.6 10 20.03 8.81 19.46 7.62 18.55 6.7 17.64 5.79 16.43 5.22 15.23 4.65 13.88 4.53M9.5 10.84Q9.5 10.27 9.3 9.87 9.11 9.46 8.78 9.21 8.45 8.95 8 8.84 7.55 8.72 7 8.72H4.37V15.27H5.91V13H6.94Q7.42 13 7.87 12.84 8.33 12.7 8.69 12.43 9.05 12.17 9.27 11.76 9.5 11.36 9.5 10.84M13.25 19.5Q14.23 19.5 15.14 19.26 16.04 19 16.85 18.58 17.66 18.13 18.33 17.5 19 16.89 19.5 16.13 20 15.36 20.33 14.47 20.64 13.58 20.72 12.62H12.64V4.53Q11.19 4.65 9.91 5.29 8.63 5.93 7.67 7H11.17Q11.5 7 11.76 7.25 12 7.5 12 7.83V16.17Q12 16.5 11.76 16.76 11.5 17 11.17 17H7.67Q8.2 17.6 8.84 18.06 9.5 18.5 10.19 18.84 10.91 19.17 11.68 19.33 12.45 19.5 13.25 19.5M6.85 10Q7.32 10 7.61 10.19 7.89 10.38 7.89 10.89 7.89 11.11 7.79 11.25 7.69 11.39 7.53 11.5 7.37 11.57 7.18 11.6 7 11.64 6.8 11.64H5.91V10H6.85Z"
-                                initial={{ pathLength: 0 }}
-                                animate={{ pathLength: 1 }}
-                                transition={{ duration: 0.6, delay: 0.8 }}
-                              />
-                            </motion.svg>
-                          ) : tool.outputFormat === 'html' ? (
-                            <motion.svg
-                              className="h-5 w-5"
-                              style={{ fill: colors.icon }}
-                              xmlns="http://www.w3.org/2000/svg"
-                              viewBox="0 0 24 24"
-                              initial={{ scale: 0, rotate: 90 }}
-                              animate={{ scale: 1, rotate: 0 }}
-                              transition={{ duration: 0.4, delay: 0.7 }}
-                              whileHover={{ scale: 1.1, rotate: -5 }}
-                            >
-                              <motion.path
-                                d="M12,17.56L16.07,16.43L16.62,10.33H9.38L9.2,8.3H16.8L17,6.31H7L7.56,12.32H14.45L14.22,14.9L12,15.5L9.78,14.9L9.64,13.24H7.64L7.93,16.43L12,17.56M4.07,3H19.93L18.5,19.2L12,21L5.5,19.2L4.07,3Z"
-                                initial={{ pathLength: 0 }}
-                                animate={{ pathLength: 1 }}
-                                transition={{ duration: 0.6, delay: 0.8 }}
-                              />
-                            </motion.svg>
-                          ) : (tool.outputFormat === 'jpg' || tool.outputFormat === 'image') ? (
-                            <motion.svg
-                              className="h-5 w-5"
-                              style={{ fill: colors.icon }}
-                              xmlns="http://www.w3.org/2000/svg"
-                              viewBox="0 0 24 24"
-                              initial={{ scale: 0, rotate: 90 }}
-                              animate={{ scale: 1, rotate: 0 }}
-                              transition={{ duration: 0.4, delay: 0.7 }}
-                              whileHover={{ scale: 1.1, rotate: -5 }}
-                            >
-                              <motion.path
-                                d="M19 3H5C3.9 3 3 3.9 3 5V19C3 20.1 3.9 21 5 21H19C20.1 21 21 20.1 21 19V5C21 3.9 20.1 3 19 3M9 13.5C9 14.6 8.1 15 7 15S5 14.6 5 13.5V12H6.5V13.5H7.5V9H9V13.5M14 11.5C14 12.3 13.3 13 12.5 13H11.5V15H10V9H12.5C13.3 9 14 9.7 14 10.5V11.5M19 10.5H16.5V13.5H17.5V12H19V13.7C19 14.4 18.5 15 17.7 15H16.4C15.6 15 15.1 14.3 15.1 13.7V10.4C15 9.7 15.5 9 16.3 9H17.6C18.4 9 18.9 9.7 18.9 10.3V10.5M11.5 10.5H12.5V11.5H11.5V10.5Z"
-                                initial={{ pathLength: 0 }}
-                                animate={{ pathLength: 1 }}
-                                transition={{ duration: 0.6, delay: 0.8 }}
-                              />
-                            </motion.svg>
-                          ) : (
-                            <IconComponent className="h-5 w-5" style={{ color: colors.icon }} />
-                          )}
-                        </motion.div>
-                      </motion.div>
-                    )}
-                    <motion.p
-                      className="text-xs sm:text-sm"
-                      style={{ color: 'var(--text-secondary)' }}
-                      initial={{ opacity: 0, y: 10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ duration: 0.3, delay: 0.9 }}
-                    >
-                      {tool.description}
-                    </motion.p>
-                  </motion.button>
-                )
-              })}
-            </div>
-          </div>
-        </div>
-
         {/* Main Converter */}
-        <div id="conversion-section" className="rounded-xl sm:rounded-2xl border overflow-hidden mb-8 sm:mb-12 transition-all duration-300" style={{ backgroundColor: 'var(--bg-secondary)', borderColor: 'var(--border-primary)', boxShadow: 'var(--shadow-xl)' }}>
+        <div ref={converterRef} id="conversion-section" className="mx-auto max-w-3xl scroll-mt-36 rounded-3xl border overflow-hidden mb-12 sm:mb-16 transition-all duration-300" style={{ backgroundColor: 'var(--bg-secondary)', borderColor: 'var(--border-primary)', boxShadow: 'var(--shadow-xl)' }}>
           <div className="p-4 sm:p-6 md:p-8">
 
             {/* File Upload */}
@@ -3127,8 +2630,9 @@ function App() {
             {((selectedFile && !selectedTool.isMultiFile) || (multipleFiles.length > 0 && selectedTool.isMultiFile)) && conversionState.status === 'idle' && (
               <div className="flex justify-center mt-6 sm:mt-8 space-x-3 sm:space-x-4">
                 <button
+                  type="button"
                   onClick={convertFile}
-                  className="bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white font-semibold py-3 sm:py-4 px-6 sm:px-8 rounded-lg sm:rounded-xl shadow-lg hover:shadow-xl transform hover:scale-105 transition-all duration-200 flex items-center space-x-2 sm:space-x-3 min-h-[44px] text-sm sm:text-base"
+                  className="btn-primary w-full sm:w-auto sm:min-w-[260px] !py-4 text-base"
                 >
                   <selectedTool.icon className="h-4 w-4 sm:h-5 sm:w-5" />
                   <span>
@@ -3163,63 +2667,34 @@ function App() {
             )}
 
             {/* Progress */}
-            {conversionState.status !== 'idle' && conversionState.status !== 'completed' && (
-              <div className="mt-8 rounded-xl border overflow-hidden relative" style={{ backgroundColor: 'var(--bg-secondary)', borderColor: 'var(--border-primary)', height: '300px' }}>
-                <LoadingAnimation
-                  text={conversionState.status === 'uploading' ? 'Subiendo' :
-                        conversionState.status === 'converting' ? 'Convirtiendo' :
-                        conversionState.status === 'downloading' ? 'Descargando' : 'Procesando'}
-                />
-              </div>
+            {conversionState.status !== 'idle' && conversionState.status !== 'completed' && conversionState.status !== 'error' && (
+              <ProgresoConversion
+                estado={conversionState.status}
+                progreso={conversionState.progress}
+                mensaje={conversionState.message}
+                local={sePuedeLocal(selectedTool.id, selectedTool.isMultiFile ? multipleFiles : selectedFile ? [selectedFile] : [])}
+              />
             )}
 
             {/* Success */}
             {conversionState.status === 'completed' && (
-              <div className="mt-8 p-6 rounded-xl border text-center transition-colors duration-300" style={{ backgroundColor: isDarkMode ? '#04731430' : '#dcfce7', borderColor: isDarkMode ? '#10b981' : '#86efac' }}>
-                <CheckCircle className="w-16 h-16 text-green-600 mx-auto mb-4" />
-                <h3 className="text-2xl font-bold mb-2" style={{ color: isDarkMode ? '#34d399' : '#047857' }}>¡Conversión completada!</h3>
-                <p className="mb-6" style={{ color: isDarkMode ? '#6ee7b7' : '#059669' }}>Tu archivo Word ha sido descargado exitosamente</p>
-                <button
-                  onClick={resetConverter}
-                  className="font-semibold py-3 px-6 rounded-lg border transition-all duration-200"
-                  style={{
-                    backgroundColor: 'var(--bg-secondary)',
-                    color: 'var(--text-primary)',
-                    borderColor: 'var(--border-secondary)'
-                  }}
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.backgroundColor = 'var(--bg-tertiary)'
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.backgroundColor = 'var(--bg-secondary)'
-                  }}
-                >
-                  Convertir otro archivo
-                </button>
-              </div>
+              <ExitoConversion
+                formato={selectedTool.isImageConverter ? selectedOutputFormat : selectedTool.outputFormat}
+                cantidad={archivosDescargados}
+                onOtro={resetConverter}
+              />
             )}
 
             {/* Error */}
             {conversionState.status === 'error' && (
-              <div className="mt-8 p-6 rounded-xl border text-center transition-colors duration-300" style={{ backgroundColor: isDarkMode ? '#7f1d1d30' : '#fef2f2', borderColor: isDarkMode ? '#ef4444' : '#fca5a5' }}>
-                <AlertCircle className="w-16 h-16 text-red-600 mx-auto mb-4" />
-                <h3 className="text-2xl font-bold mb-2" style={{ color: isDarkMode ? '#f87171' : '#991b1b' }}>Error en la conversión</h3>
-                <p className="mb-6" style={{ color: isDarkMode ? '#fca5a5' : '#b91c1c' }}>{conversionState.error || 'Por favor, intenta de nuevo'}</p>
-                <button
-                  onClick={resetConverter}
-                  className="font-semibold py-3 px-6 rounded-lg border transition-all duration-200"
-                  style={{
-                    backgroundColor: 'var(--bg-secondary)',
-                    color: 'var(--text-primary)',
-                    borderColor: 'var(--border-secondary)'
-                  }}
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.backgroundColor = 'var(--bg-tertiary)'
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.backgroundColor = 'var(--bg-secondary)'
-                  }}
-                >
+              <div className="mt-8 rounded-2xl border p-6 text-center" role="alert"
+                style={{ backgroundColor: 'color-mix(in srgb, #ef4444 8%, var(--bg-secondary))', borderColor: 'color-mix(in srgb, #ef4444 35%, transparent)' }}>
+                <div className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-red-500/15">
+                  <AlertCircle className="h-6 w-6 text-red-500" />
+                </div>
+                <h3 className="mt-4 text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>{conversionState.message || 'No se pudo convertir'}</h3>
+                <p className="mx-auto mt-1 max-w-md text-sm" style={{ color: 'var(--text-secondary)' }}>{conversionState.error || 'Por favor, intenta de nuevo'}</p>
+                <button type="button" onClick={resetConverter} className="btn-ghost mt-5">
                   Intentar de nuevo
                 </button>
               </div>
@@ -3385,37 +2860,20 @@ function App() {
           <div className="grid md:grid-cols-4 gap-8 mb-8">
             {/* Brand */}
             <div className="md:col-span-1">
-              <div className="flex items-center mb-4">
-                <div className="bg-gradient-to-r from-blue-600 to-purple-600 p-2 rounded-lg mr-3">
-                  <Grid className="h-5 w-5 text-white" />
-                </div>
-                <span className="text-xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
-                  ConvertPro
-                </span>
+              <div className="mb-4 flex items-center gap-2.5">
+                <img src="/favicon.svg" alt="" className="h-8 w-8" />
+                <span className="text-lg font-semibold tracking-tight" style={{ color: 'var(--text-primary)' }}>ConvertPro</span>
               </div>
-              <p className="text-sm leading-relaxed mb-4" style={{ color: 'var(--text-secondary)' }}>
-                El conversor de archivos más completo y confiable. Convierte más de 60 formatos de manera gratuita y segura.
+              <p className="mb-4 text-sm leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                Convierte más de 60 formatos gratis, sin instalar nada.
               </p>
-              <div className="flex space-x-3">
-                <motion.div
-                  whileHover={{ scale: 1.1 }}
-                  className="w-8 h-8 rounded-full bg-blue-600 flex items-center justify-center cursor-pointer"
-                >
-                  <span className="text-white text-xs font-bold">f</span>
-                </motion.div>
-                <motion.div
-                  whileHover={{ scale: 1.1 }}
-                  className="w-8 h-8 rounded-full bg-sky-500 flex items-center justify-center cursor-pointer"
-                >
-                  <span className="text-white text-xs font-bold">t</span>
-                </motion.div>
-                <motion.div
-                  whileHover={{ scale: 1.1 }}
-                  className="w-8 h-8 rounded-full bg-pink-600 flex items-center justify-center cursor-pointer"
-                >
-                  <span className="text-white text-xs font-bold">ig</span>
-                </motion.div>
-              </div>
+              <p className="flex items-start gap-2 rounded-xl border p-3 text-xs leading-relaxed" style={{ borderColor: 'var(--border-primary)', color: 'var(--text-tertiary)' }}>
+                <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" />
+                <span>
+                  <strong style={{ color: 'var(--text-secondary)' }}>Tu privacidad:</strong> las herramientas marcadas «En tu navegador» nunca suben tu archivo.
+                  Las demás lo envían cifrado a CloudConvert, que lo borra en menos de 24 h. No guardamos tus archivos.
+                </span>
+              </p>
             </div>
 
             {/* Popular Tools */}
@@ -3494,14 +2952,14 @@ function App() {
           <div className="pt-8 border-t flex flex-col md:flex-row justify-between items-center" style={{ borderColor: 'var(--border-secondary)' }}>
             <div className="flex items-center space-x-6 text-sm mb-4 md:mb-0">
               <p style={{ color: 'var(--text-tertiary)' }}>
-                &copy; 2025 ConvertPro. Todos los derechos reservados.
+                &copy; {new Date().getFullYear()} ConvertPro. Todos los derechos reservados.
               </p>
             </div>
 
             <div className="flex items-center space-x-4 text-xs">
               <div className="flex items-center space-x-2">
                 <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse"></div>
-                <span style={{ color: 'var(--text-tertiary)' }}>Todos los sistemas operativos</span>
+                <span style={{ color: 'var(--text-tertiary)' }}>Servicio en línea</span>
               </div>
               <div className="flex items-center space-x-1">
                 <Lock className="h-3 w-3 text-green-600" />
@@ -3566,7 +3024,7 @@ function App() {
           onClose={() => setShowPremiumModal(false)}
           trigger={premiumModalTrigger}
         />
-      </div>
+      </main>
     </div>
   )
 }
