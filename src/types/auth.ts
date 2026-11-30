@@ -34,7 +34,7 @@ export interface LoginModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: (user: UserProfile) => void;
-  trigger: 'conversion_limit' | 'premium_feature' | 'manual';
+  trigger: 'conversion_limit' | 'manual';
 }
 
 export type AuthProvider = 'google' | 'facebook' | 'github';

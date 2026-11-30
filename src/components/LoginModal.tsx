@@ -78,20 +78,14 @@ export default function LoginModal({ isOpen, onClose, onSuccess, trigger }: Logi
       case 'conversion_limit':
         return {
           title: '¡Obtén más conversiones!',
-          subtitle: 'Regístrate para conseguir 3 conversiones diarias + anuncios extras',
-          benefit: 'Usuarios registrados: 3 conversiones + videos extras'
-        };
-      case 'premium_feature':
-        return {
-          title: 'Función Premium',
-          subtitle: 'Inicia sesión para acceder a características premium',
-          benefit: 'Acceso a herramientas avanzadas'
+          subtitle: 'Inicia sesión gratis y ten 3 conversiones en la nube al día',
+          benefit: 'Con cuenta: 3 conversiones en la nube al día, gratis'
         };
       default:
         return {
           title: 'Iniciar Sesión',
           subtitle: 'Accede con tu cuenta para obtener más beneficios',
-          benefit: 'Más conversiones y funciones premium'
+          benefit: 'Más conversiones en la nube, gratis'
         };
     }
   };

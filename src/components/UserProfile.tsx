@@ -1,5 +1,5 @@
 import { useState, useRef, type ChangeEvent } from 'react';
-import { LogOut, Settings, Crown, Camera, Upload, Trash2 } from 'lucide-react';
+import { LogOut, Settings, Camera, Upload, Trash2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '../contexts/AuthContext';
 import DeleteAccountModal from './DeleteAccountModal';
@@ -136,12 +136,6 @@ export default function UserProfile() {
                     {user.email}
                   </p>
                   <div className="flex items-center gap-2 mt-1">
-                    {user.isPremium && (
-                      <span className="inline-flex items-center gap-1 px-2 py-1 bg-yellow-100 dark:bg-yellow-900 text-yellow-800 dark:text-yellow-200 text-xs rounded-full">
-                        <Crown className="w-3 h-3" />
-                        Premium
-                      </span>
-                    )}
                     <span className="text-xs text-gray-500 dark:text-gray-400 capitalize">
                       {user.provider}
                     </span>
