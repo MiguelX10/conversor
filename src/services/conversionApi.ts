@@ -2,6 +2,15 @@
 // pide un job al servidor, sube los archivos directo al almacenamiento temporal
 // de CloudConvert (URL firmada) y consulta el estado por /api/status.
 
+import { auth } from '../config/firebase'
+
+/** Token de la sesión actual (si hay) para que el servidor sepa quién convierte. */
+async function cabecerasSesion(): Promise<Record<string, string>> {
+  const usuario = auth.currentUser
+  if (!usuario) return {}
+  return { Authorization: `Bearer ${await usuario.getIdToken()}` }
+}
+
 export interface PeticionConversion {
   operation: 'convert' | 'optimize' | 'merge' | 'split'
   input_format?: string
@@ -36,7 +45,7 @@ export async function convertirEnServidor(
   onProgreso('uploading', 10, 'Preparando conversión...')
   const r = await fetch('/api/jobs', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...(await cabecerasSesion()) },
     body: JSON.stringify({ ...peticion, files: archivos.length }),
     signal: señal,
   })

@@ -854,7 +854,6 @@ function App() {
   const [splitPages, setSplitPages] = useState<string>('1-10') // Rango como "1-5,8,10-12"
 
   // Analytics tracking
-  const [conversionStartTime, setConversionStartTime] = useState<number>(0)
 
   // Effect para detectar tamaño de pantalla
   useEffect(() => {
@@ -1060,7 +1059,6 @@ function App() {
 
     // Track conversion start
     const startTime = Date.now()
-    setConversionStartTime(startTime)
     trackConversionStarted(selectedTool.inputFormat, selectedTool.outputFormat, selectedTool.name)
 
     try {

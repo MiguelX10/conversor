@@ -82,3 +82,29 @@ export function responderError(e: unknown) {
   console.error('[api]', e)
   return responder({ error: 'Error interno' }, 500)
 }
+
+// Cupo diario por persona (uid) o, si no hay sesión, por IP. También en memoria:
+// frena el abuso de un mismo cliente; para un cupo exacto entre instancias
+// habría que guardarlo en una base (Upstash/Firestore).
+const LIMITE_DIARIO = { anonimo: 6, registrado: 20 }
+const cupos = new Map<string, { dia: string; usadas: number }>()
+
+export function cobrarCupoDiario(req: Request, uid: string | null) {
+  const ip =
+    req.headers.get('x-real-ip') ||
+    req.headers.get('x-forwarded-for')?.split(',')[0].trim() ||
+    'local'
+  const clave = uid ? `uid:${uid}` : `ip:${ip}`
+  const limite = uid ? LIMITE_DIARIO.registrado : LIMITE_DIARIO.anonimo
+  const dia = new Date().toISOString().slice(0, 10)
+  const actual = cupos.get(clave)
+  const usadas = actual && actual.dia === dia ? actual.usadas : 0
+  if (usadas >= limite) {
+    throw new ErrorPeticion(
+      uid ? 'Llegaste al límite de conversiones de hoy' : 'Llegaste al límite de hoy. Inicia sesión para tener más conversiones',
+      429,
+    )
+  }
+  cupos.set(clave, { dia, usadas: usadas + 1 })
+  if (cupos.size > 20000) for (const [k, v] of cupos) if (v.dia !== dia) cupos.delete(k)
+}
