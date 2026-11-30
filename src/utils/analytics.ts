@@ -1,13 +1,15 @@
-// Google Analytics 4 utilities
-declare global {
-  interface Window {
-    gtag: (...args: any[]) => void;
-  }
-}
+// Analítica con Firebase Analytics (GA4, id G-ECXTMXSF2P en config/firebase.ts).
+// Antes se usaba un <script> inline con gtag y el id de ejemplo
+// "GA_MEASUREMENT_ID", que no medía nada y obligaba a permitir scripts inline en la CSP.
+import { logEvent } from 'firebase/analytics'
+import { analytics } from '../config/firebase'
 
-export const trackEvent = (eventName: string, parameters: Record<string, any> = {}) => {
-  if (typeof window !== 'undefined' && window.gtag) {
-    window.gtag('event', eventName, parameters);
+export const trackEvent = (eventName: string, parameters: Record<string, unknown> = {}) => {
+  if (!analytics) return
+  try {
+    logEvent(analytics, eventName, parameters)
+  } catch {
+    /* la analítica nunca debe romper la app */
   }
 };
 
@@ -37,7 +39,7 @@ export const trackConversionError = (inputFormat: string, outputFormat: string, 
     input_format: inputFormat,
     output_format: outputFormat,
     tool_name: tool,
-    error_message: error,
+    error_message: error.slice(0, 100),
     event_category: 'errors'
   });
 };
@@ -112,12 +114,7 @@ export const trackPremiumInterest = (feature: string) => {
 
 // Track page views
 export const trackPageView = (pageName: string) => {
-  if (typeof window !== 'undefined' && window.gtag) {
-    window.gtag('config', 'GA_MEASUREMENT_ID', {
-      page_title: pageName,
-      page_location: window.location.href
-    });
-  }
+  trackEvent('page_view', { page_title: pageName, page_location: window.location.href })
 };
 
 // Custom events for business intelligence

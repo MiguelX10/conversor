@@ -1,5 +1,12 @@
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
+import { readFileSync } from 'node:fs'
+
+// Las mismas cabeceras de seguridad que Vercel, para probar la CSP con `vite preview`.
+const cabecerasVercel: Record<string, string> = Object.fromEntries(
+  (JSON.parse(readFileSync(new URL('./vercel.json', import.meta.url), 'utf8')).headers[0].headers as Array<{ key: string; value: string }>)
+    .map((h) => [h.key, h.value]),
+)
 
 /**
  * En producción Vercel sirve /api/*.ts como funciones. En desarrollo este plugin
@@ -55,6 +62,9 @@ export default defineConfig({
   plugins: [react(), apiLocal()],
   define: {
     global: 'globalThis',
+  },
+  preview: {
+    headers: cabecerasVercel,
   },
   build: {
     sourcemap: false,

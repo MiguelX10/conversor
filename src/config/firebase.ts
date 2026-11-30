@@ -1,9 +1,11 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, FacebookAuthProvider, GithubAuthProvider } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
-import { getAnalytics } from 'firebase/analytics';
+import { getAnalytics, type Analytics } from 'firebase/analytics';
 
-// Tu configuración de Firebase
+// Configuración pública de Firebase. Esta apiKey NO es secreta (identifica el
+// proyecto), pero en Google Cloud Console conviene restringirla a los dominios
+// de la app y a las APIs que usa. Ver SECURITY.md.
 const firebaseConfig = {
   apiKey: "AIzaSyDk72Hxvie6sSTyci7__7NN1aYBbNOEJJo",
   authDomain: "conversor-3b620.firebaseapp.com",
@@ -22,7 +24,7 @@ export const auth = getAuth(app);
 export const db = getFirestore(app);
 
 // Analytics (solo en producción)
-let analytics = null;
+let analytics: Analytics | null = null;
 if (typeof window !== 'undefined' && import.meta.env.PROD) {
   analytics = getAnalytics(app);
 }
