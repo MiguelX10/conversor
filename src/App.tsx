@@ -14,6 +14,7 @@ import { useAuth } from './contexts/AuthContext'
 import LoginModal from './components/LoginModal'
 import UserProfile from './components/UserProfile'
 import PremiumModal from './components/PremiumModal'
+import AvisoInactividad from './components/AvisoInactividad'
 import { convertirEnServidor, descargar, nombreSeguro, type PeticionConversion } from './services/conversionApi'
 
 interface ConversionState {
@@ -883,6 +884,13 @@ function App() {
     if (!filePreview) return
     return () => URL.revokeObjectURL(filePreview.url)
   }, [filePreview])
+
+  // Al cerrar sesión, vaciar también el historial que está en pantalla.
+  useEffect(() => {
+    const vaciar = () => setConversionHistory([])
+    window.addEventListener('convertpro:sesion-cerrada', vaciar)
+    return () => window.removeEventListener('convertpro:sesion-cerrada', vaciar)
+  }, [])
 
   // Cerrar la vista previa con Escape.
   useEffect(() => {
@@ -3502,6 +3510,8 @@ function App() {
           }}
           trigger="conversion_limit"
         />
+
+        <AvisoInactividad />
 
         {showPreviewModal && filePreview && (
           <div

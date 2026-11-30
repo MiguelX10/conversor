@@ -12,6 +12,21 @@ import { doc, getDoc, setDoc, updateDoc, deleteDoc, serverTimestamp } from 'fire
 import { auth, db, googleProvider, facebookProvider, githubProvider } from '../config/firebase';
 import type { AuthContextType, UserProfile, AuthProvider as AuthProviderType } from '../types/auth';
 
+// Al salir se borra lo que el navegador guardó de la persona: historial de
+// archivos convertidos (nombres y tamaños), reloj de inactividad y la sesión
+// de la pestaña. El contador de conversiones del día se conserva a propósito:
+// borrarlo regalaría conversiones al volver a entrar.
+function limpiarDatosLocales() {
+  try {
+    localStorage.removeItem('conversionHistory');
+    localStorage.removeItem('convertpro_ultima_actividad');
+    sessionStorage.clear();
+  } catch {
+    /* almacenamiento bloqueado */
+  }
+  window.dispatchEvent(new Event('convertpro:sesion-cerrada'));
+}
+
 const AuthContext = createContext<AuthContextType | null>(null);
 
 export const useAuth = () => {
@@ -196,6 +211,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       await firebaseSignOut(auth);
       setUser(null);
       setFirebaseUser(null);
+      limpiarDatosLocales();
     } catch (error) {
       console.error('Error signing out:', error);
     }
@@ -230,6 +246,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       // Limpiar estado local
       setUser(null);
       setFirebaseUser(null);
+      limpiarDatosLocales();
 
       return true;
     } catch (error) {
