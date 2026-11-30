@@ -1,69 +1,32 @@
-# React + TypeScript + Vite
+# ConvertPro
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Conversor de archivos en línea: PDF, Office, imágenes, video, audio, eBooks y datos.
 
-Currently, two official plugins are available:
+- **En el navegador** (gratis, sin límite y sin subir el archivo): unir y dividir PDF, PDF → JPG/TXT, JPG/PNG → PDF, TXT → PDF, conversión y optimización de imágenes, JSON → CSV y XML → JSON.
+- **En el servidor** (CloudConvert, a través de `/api`): Office, video, audio, eBooks, HEIC/TIFF, archivos comprimidos y CAD.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+## Arrancar en local
 
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+```bash
+npm install
+cp .env.example .env   # pon tu CLOUDCONVERT_API_KEY
+npm run dev            # http://localhost:5173 (incluye /api)
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+`npm run build && npx vite preview` sirve la versión de producción con las mismas cabeceras de seguridad que Vercel.
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+## Estructura
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-```
+| Ruta | Qué hace |
+|---|---|
+| `api/` | Funciones de Vercel: puente seguro a CloudConvert (`jobs`, `status`) |
+| `src/services/conversionLocal.ts` | Conversiones en el navegador (pdf-lib, pdf.js, canvas) |
+| `src/services/conversionApi.ts` | Cliente de `/api` |
+| `src/components/Hero.tsx`, `ToolCard.tsx`, … | Interfaz con animaciones GSAP |
+| `src/lib/gsap.ts` | Registro de GSAP y sus plugins |
+| `firestore.rules` | Reglas de la base de datos |
+| `vercel.json` | Cabeceras de seguridad y CSP |
+
+## Seguridad
+
+Ver [SECURITY.md](SECURITY.md).

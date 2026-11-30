@@ -48,19 +48,9 @@
 ```
 1. Firebase Console > Firestore Database
 2. Create database > Start in production mode
-3. Security rules:
-```
-
-```javascript
-rules_version = '2';
-service cloud.firestore {
-  match /databases/{database}/documents {
-    // Users can only access their own data
-    match /users/{userId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
-    }
-  }
-}
+3. Security rules: NO copies reglas a mano. Las reglas están en `firestore.rules`
+   (validan cada campo; nadie puede darse premium). Publícalas con:
+   npx firebase-tools deploy --only firestore:rules
 ```
 
 ## ⚡ DESPUÉS DE CONFIGURAR:
