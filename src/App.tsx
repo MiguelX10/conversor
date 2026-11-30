@@ -16,6 +16,7 @@ import UserProfile from './components/UserProfile'
 import PremiumModal from './components/PremiumModal'
 import AvisoInactividad from './components/AvisoInactividad'
 import { convertirEnServidor, descargar, nombreSeguro, type PeticionConversion } from './services/conversionApi'
+import { convertirLocal, sePuedeLocal } from './services/conversionLocal'
 
 interface ConversionState {
   status: 'idle' | 'uploading' | 'converting' | 'downloading' | 'completed' | 'error'
@@ -1098,33 +1099,38 @@ function App() {
   })
 
   const convertFile = async () => {
-    // Verificar límites de conversión antes de proceder
-    if (!MonetizationService.canConvert(isRegistered, user?.uid)) {
-      const state = MonetizationService.getMonetizationState(isRegistered, user?.uid)
-
-      // Detectar si estamos en móvil
-      const isMobile = window.innerWidth < 768;
-
-      if (state.canWatchAd) {
-        setShowRewardedVideoModal(true)
-        return
-      } else {
-        // Si estamos en móvil y no hay anuncios disponibles, mostrar Premium
-        if (isMobile) {
-          setPremiumModalTrigger('conversions_exhausted')
-          setShowPremiumModal(true)
-        }
-        // En desktop/tablet, el banner se mostrará automáticamente con ambos botones
-        return
-      }
-    }
-
-    // Incrementar contador de conversiones
-    MonetizationService.incrementConversion(isRegistered, user?.uid)
-
     // Validar que tengamos archivos según el tipo de herramienta
     if (selectedTool.isMultiFile && multipleFiles.length === 0) return
     if (!selectedTool.isMultiFile && !selectedFile) return
+
+    const archivos = selectedTool.isMultiFile ? multipleFiles : [selectedFile!]
+    const esLocal = sePuedeLocal(selectedTool.id, archivos)
+
+    // El límite diario solo aplica a lo que gasta créditos en el servidor;
+    // lo que se convierte en el navegador es gratis e ilimitado.
+    if (!esLocal) {
+      // Verificar límites de conversión antes de proceder
+      if (!MonetizationService.canConvert(isRegistered, user?.uid)) {
+        const state = MonetizationService.getMonetizationState(isRegistered, user?.uid)
+
+        // Detectar si estamos en móvil
+        const isMobile = window.innerWidth < 768;
+
+        if (state.canWatchAd) {
+          setShowRewardedVideoModal(true)
+          return
+        } else {
+          // Si estamos en móvil y no hay anuncios disponibles, mostrar Premium
+          if (isMobile) {
+            setPremiumModalTrigger('conversions_exhausted')
+            setShowPremiumModal(true)
+          }
+          // En desktop/tablet, el banner se mostrará automáticamente con ambos botones
+          return
+        }
+      }
+    }
+
 
     // Track conversion start
     const startTime = Date.now()
@@ -1187,23 +1193,39 @@ function App() {
         return { operation: 'convert', output_format: outputFormat }
       }
 
-      const archivos = selectedTool.isMultiFile ? multipleFiles : [selectedFile!]
-      const listos = await convertirEnServidor(crearPeticion(), archivos, (status, progress, message) => {
-        setConversionState({ status, progress, message })
-      })
+      if (esLocal) {
+        const resultados = await convertirLocal(archivos, {
+          toolId: selectedTool.id,
+          formatoSalida: selectedOutputFormat,
+          calidad: selectedTool.isImageConverter ? imageQuality
+            : selectedTool.id === 'optimize-image' ? optimizationQuality : undefined,
+          fondo: backgroundColor,
+          ancho: selectedTool.isImageConverter && enableResize ? imageWidth
+            : selectedTool.id === 'optimize-image' && resizeImage ? selectedTool.optimizationSettings?.maxWidth : undefined,
+          modoDivision: splitMode,
+          paginas: splitPages,
+        }, (progress, message) => setConversionState({ status: 'converting', progress, message }))
+        for (const r of resultados) saveAs(r.blob, nombreSeguro(r.filename))
+      } else {
+        // Solo se cobra el cupo cuando de verdad se va a usar el servidor.
+        MonetizationService.incrementConversion(isRegistered, user?.uid)
+        const listos = await convertirEnServidor(crearPeticion(), archivos, (status, progress, message) => {
+          setConversionState({ status, progress, message })
+        })
 
-      setConversionState({ status: 'downloading', progress: 92, message: 'Descargando resultado...' })
+        setConversionState({ status: 'downloading', progress: 92, message: 'Descargando resultado...' })
 
-      const baseName = selectedFile?.name.replace(/\.[^/.]+$/, '') || 'archivo_convertido'
-      for (const listo of listos) {
-        const blob = await descargar(listo.url)
-        let filename = listo.filename || `${baseName}.${outputFormat}`
-        if (filename.endsWith(`.${inputFormat}.${outputFormat}`)) {
-          filename = filename.replace(`.${inputFormat}.${outputFormat}`, `.${outputFormat}`)
-        } else if (selectedTool.isOptimization) {
-          filename = `${baseName}_optimizado.${filename.split('.').pop()}`
+        const baseName = selectedFile?.name.replace(/\.[^/.]+$/, '') || 'archivo_convertido'
+        for (const listo of listos) {
+          const blob = await descargar(listo.url)
+          let filename = listo.filename || `${baseName}.${outputFormat}`
+          if (filename.endsWith(`.${inputFormat}.${outputFormat}`)) {
+            filename = filename.replace(`.${inputFormat}.${outputFormat}`, `.${outputFormat}`)
+          } else if (selectedTool.isOptimization) {
+            filename = `${baseName}_optimizado.${filename.split('.').pop()}`
+          }
+          saveAs(blob, nombreSeguro(filename))
         }
-        saveAs(blob, nombreSeguro(filename))
       }
 
       // Track successful conversion
