@@ -85,33 +85,6 @@ export const trackAdImpression = (adPosition: string, adSlot: string) => {
   });
 };
 
-export const trackRewardedVideoStart = () => {
-  trackEvent('rewarded_video_start', {
-    event_category: 'monetization'
-  });
-};
-
-export const trackRewardedVideoComplete = () => {
-  trackEvent('rewarded_video_complete', {
-    event_category: 'monetization',
-    value: 1
-  });
-};
-
-export const trackRewardedVideoSkip = (secondsWatched: number) => {
-  trackEvent('rewarded_video_skip', {
-    seconds_watched: secondsWatched,
-    event_category: 'monetization'
-  });
-};
-
-export const trackPremiumInterest = (feature: string) => {
-  trackEvent('premium_interest', {
-    feature: feature,
-    event_category: 'monetization'
-  });
-};
-
 // Track page views
 export const trackPageView = (pageName: string) => {
   trackEvent('page_view', { page_title: pageName, page_location: window.location.href })

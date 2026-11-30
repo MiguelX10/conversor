@@ -10,16 +10,13 @@ interface UserUsage {
 
 interface MonetizationState {
   hasReachedLimit: boolean;
-  canWatchAd: boolean;
   remainingConversions: number;
-  remainingAdWatches: number;
   showLoginPrompt: boolean;
 }
 
 export class MonetizationService {
   private static readonly DAILY_FREE_LIMIT_ANONYMOUS = 1; // Usuario anónimo: solo 1 conversión
   private static readonly DAILY_FREE_LIMIT_REGISTERED = 3; // Usuario registrado: 3 conversiones
-  private static readonly MAX_AD_WATCHES = 2;
   private static readonly STORAGE_KEY_ANONYMOUS = 'convertpro_usage';
 
   // Generar clave de storage específica para usuarios registrados
@@ -75,18 +72,15 @@ export class MonetizationService {
 
     // Determinar límite base según el estado del usuario
     const baseLimit = isUserRegistered ? this.DAILY_FREE_LIMIT_REGISTERED : this.DAILY_FREE_LIMIT_ANONYMOUS;
-    const totalAllowed = baseLimit + usage.adWatches;
+    const totalAllowed = baseLimit;
     const hasReachedLimit = usage.conversions >= totalAllowed;
-    const canWatchAd = usage.adWatches < this.MAX_AD_WATCHES && hasReachedLimit;
 
     // Para usuarios anónimos, mostrar prompt de login cuando alcancen el límite
     const showLoginPrompt = !isUserRegistered && usage.conversions >= this.DAILY_FREE_LIMIT_ANONYMOUS;
 
     return {
       hasReachedLimit,
-      canWatchAd,
       remainingConversions: Math.max(0, totalAllowed - usage.conversions),
-      remainingAdWatches: Math.max(0, this.MAX_AD_WATCHES - usage.adWatches),
       showLoginPrompt
     };
   }
@@ -106,19 +100,6 @@ export class MonetizationService {
     this.saveUserUsage(usage, userUid);
     return true;
   }
-
-  static rewardAdWatch(userUid?: string): boolean {
-    const usage = this.getUserUsage(userUid);
-
-    if (usage.adWatches >= this.MAX_AD_WATCHES) {
-      return false;
-    }
-
-    usage.adWatches++;
-    this.saveUserUsage(usage, userUid);
-    return true;
-  }
-
 
   private static saveUserUsage(usage: UserUsage, userUid?: string): void {
     const storageKey = this.getStorageKey(userUid);

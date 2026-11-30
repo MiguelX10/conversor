@@ -7,12 +7,10 @@ import DarkModeToggle from './components/DarkModeToggle'
 import { useDarkMode } from './contexts/DarkModeContext'
 import { trackConversionStarted, trackConversionCompleted, trackConversionError, trackToolSelection, trackFileUploaded } from './utils/analytics'
 import { MonetizationService } from './services/monetizationService'
-import RewardedVideoModal from './components/RewardedVideoModal'
 import UsageBanner from './components/UsageBanner'
 import { useAuth } from './contexts/AuthContext'
 import LoginModal from './components/LoginModal'
 import UserProfile from './components/UserProfile'
-import PremiumModal from './components/PremiumModal'
 import AvisoInactividad from './components/AvisoInactividad'
 import Hero from './components/Hero'
 import ProgresoConversion from './components/ProgresoConversion'
@@ -936,10 +934,7 @@ function App() {
   const [multipleFiles, setMultipleFiles] = useState<File[]>([])
 
   // Estados para monetización
-  const [showRewardedVideoModal, setShowRewardedVideoModal] = useState(false)
   const [showLoginModal, setShowLoginModal] = useState(false)
-  const [showPremiumModal, setShowPremiumModal] = useState(false)
-  const [premiumModalTrigger, setPremiumModalTrigger] = useState<'conversions_exhausted' | 'premium_feature' | 'manual'>('manual')
   const [splitMode, setSplitMode] = useState<'pages' | 'range'>('pages')
   const [splitPages, setSplitPages] = useState<string>('1-10') // Rango como "1-5,8,10-12"
 
@@ -1140,25 +1135,19 @@ function App() {
     // El límite diario solo aplica a lo que gasta créditos en el servidor;
     // lo que se convierte en el navegador es gratis e ilimitado.
     if (!esLocal) {
-      // Verificar límites de conversión antes de proceder
+      // Límite diario honesto: sin anuncios falsos ni planes que no existen.
       if (!MonetizationService.canConvert(isRegistered, user?.uid)) {
-        const state = MonetizationService.getMonetizationState(isRegistered, user?.uid)
-
-        // Detectar si estamos en móvil
-        const isMobile = window.innerWidth < 768;
-
-        if (state.canWatchAd) {
-          setShowRewardedVideoModal(true)
-          return
+        if (!isRegistered) {
+          setShowLoginModal(true)
         } else {
-          // Si estamos en móvil y no hay anuncios disponibles, mostrar Premium
-          if (isMobile) {
-            setPremiumModalTrigger('conversions_exhausted')
-            setShowPremiumModal(true)
-          }
-          // En desktop/tablet, el banner se mostrará automáticamente con ambos botones
-          return
+          setConversionState({
+            status: 'error',
+            progress: 0,
+            message: 'Llegaste al límite de hoy',
+            error: 'Las conversiones en la nube se renuevan mañana. Mientras, las herramientas «En tu navegador» no tienen límite.'
+          })
         }
+        return
       }
     }
 
@@ -1814,11 +1803,6 @@ function App() {
             {/* Usage Banner */}
             <div className="px-4 pb-4 flex justify-center">
               <UsageBanner
-                onShowRewardedVideo={() => setShowRewardedVideoModal(true)}
-                onShowPremium={() => {
-                  setPremiumModalTrigger('manual')
-                  setShowPremiumModal(true)
-                }}
                 onShowLogin={() => setShowLoginModal(true)}
                 isRegistered={isRegistered}
                 userUid={user?.uid}
@@ -2973,17 +2957,6 @@ function App() {
         </footer>
 
         {/* Modals */}
-        <RewardedVideoModal
-          isOpen={showRewardedVideoModal}
-          onClose={() => setShowRewardedVideoModal(false)}
-          onVideoWatched={() => {
-            MonetizationService.rewardAdWatch(user?.uid)
-            setShowRewardedVideoModal(false)
-            // Reintentar conversión después de ver el anuncio
-            convertFile()
-          }}
-          remainingAdWatches={MonetizationService.getMonetizationState(isRegistered, user?.uid).remainingAdWatches}
-        />
 
         <LoginModal
           isOpen={showLoginModal}
@@ -3022,11 +2995,6 @@ function App() {
           </div>
         )}
 
-        <PremiumModal
-          isOpen={showPremiumModal}
-          onClose={() => setShowPremiumModal(false)}
-          trigger={premiumModalTrigger}
-        />
       </main>
     </div>
   )
