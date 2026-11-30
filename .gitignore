@@ -22,3 +22,9 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Secretos: nunca subir llaves reales
+.env
+.env.*
+!.env.example
+.vercel
