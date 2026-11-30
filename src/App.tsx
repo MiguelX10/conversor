@@ -2874,13 +2874,23 @@ function App() {
                 Herramientas Populares
               </h3>
               <ul className="space-y-2 text-sm">
-                {['PDF a Word', 'Video a MP3', 'HEIC a JPG', 'Comprimir PDF', 'Merge PDFs', 'Split PDFs'].map(tool => (
-                  <li key={tool}>
-                    <a href="#" className="hover:text-blue-600 transition-colors" style={{ color: 'var(--text-secondary)' }}>
-                      {tool}
-                    </a>
-                  </li>
-                ))}
+                {[
+                  ['pdf-to-word', 'PDF a Word'],
+                  ['mp4-to-mp3', 'Video a MP3'],
+                  ['heic-to-jpg', 'HEIC a JPG'],
+                  ['optimize-pdf', 'Comprimir PDF'],
+                  ['merge-pdfs', 'Unir PDFs'],
+                  ['split-pdf', 'Dividir PDF'],
+                ].map(([id, nombre]) => {
+                  const herramienta = CONVERSION_TOOLS.find(t => t.id === id)
+                  return (
+                    <li key={id}>
+                      <button type="button" onClick={() => herramienta && selectTool(herramienta)} className="text-left transition-colors hover:text-[var(--accent)]" style={{ color: 'var(--text-secondary)' }}>
+                        {nombre}
+                      </button>
+                    </li>
+                  )
+                })}
               </ul>
             </div>
 
@@ -2906,36 +2916,19 @@ function App() {
                 Información
               </h3>
               <ul className="space-y-2 text-sm">
-                <li>
-                  <a href="#" className="hover:text-blue-600 transition-colors" style={{ color: 'var(--text-secondary)' }}>
-                    Política de Privacidad
-                  </a>
-                </li>
-                <li>
-                  <a href="#" className="hover:text-blue-600 transition-colors" style={{ color: 'var(--text-secondary)' }}>
-                    Términos de Servicio
-                  </a>
-                </li>
-                <li>
-                  <a href="#" className="hover:text-blue-600 transition-colors" style={{ color: 'var(--text-secondary)' }}>
-                    FAQ
-                  </a>
-                </li>
-                <li>
-                  <a href="#" className="hover:text-blue-600 transition-colors" style={{ color: 'var(--text-secondary)' }}>
-                    Contacto
-                  </a>
-                </li>
-                <li>
-                  <a href="#" className="hover:text-blue-600 transition-colors" style={{ color: 'var(--text-secondary)' }}>
-                    API Documentation
-                  </a>
-                </li>
-                <li>
-                  <a href="#" className="hover:text-blue-600 transition-colors" style={{ color: 'var(--text-secondary)' }}>
-                    Blog
-                  </a>
-                </li>
+                {[
+                  ['/acerca', 'Acerca de'],
+                  ['/preguntas-frecuentes', 'Preguntas frecuentes'],
+                  ['/privacidad', 'Política de privacidad'],
+                  ['/terminos', 'Términos de uso'],
+                  ['/contacto', 'Contacto'],
+                ].map(([href, texto]) => (
+                  <li key={href}>
+                    <a href={href} className="transition-colors hover:text-[var(--accent)]" style={{ color: 'var(--text-secondary)' }}>
+                      {texto}
+                    </a>
+                  </li>
+                ))}
               </ul>
             </div>
           </div>

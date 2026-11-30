@@ -68,5 +68,6 @@
       "destination": "https://conversor.logntools.com/:ruta",
       "permanent": true
     }
-  ]
+  ],
+  "cleanUrls": true
 }
