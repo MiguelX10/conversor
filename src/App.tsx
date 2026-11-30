@@ -785,6 +785,41 @@ const CONVERSION_TOOLS: ConversionTool[] = [
   }
 ]
 
+// Tamaño máximo (MB) por herramienta; se aplica en la zona de arrastre.
+function getFileSizeLimit(tool: ConversionTool): number {
+  // If tool has specific maxFileSize, use it
+  if (tool.maxFileSize) return tool.maxFileSize
+
+  // Otherwise, determine based on category and input format
+  switch (tool.category) {
+    case 'media-convert':
+      if (tool.inputFormat.includes('video') || tool.outputFormat === 'mp4') return 500 // 500MB for videos
+      if (tool.inputFormat.includes('audio') || tool.outputFormat === 'mp3') return 50  // 50MB for audio
+      return 100
+    case 'image-convert':
+    case 'optimize':
+      if (tool.optimizationSettings?.type === 'video') return 500
+      if (tool.optimizationSettings?.type === 'image' || tool.isImageConverter) return 25 // 25MB for images
+      return 100 // PDFs and other optimizations
+    case 'pdf-tools':
+      return 50 // 50MB per PDF for merge/split
+    case 'archive-convert':
+      return 200 // 200MB for compressed files
+    case 'design-convert':
+      return 100 // 100MB for CAD/design files
+    case 'ebook-convert':
+      return 20 // 20MB for eBooks
+    case 'data-convert':
+      return 10 // 10MB for data files (JSON, XML, CSV)
+    case 'document-convert':
+      return 30 // 30MB for documents
+    case 'from-pdf':
+    case 'to-pdf':
+    default:
+      return 50 // 50MB default for PDF conversions
+  }
+}
+
 function App() {
   const { isDarkMode, toggleDarkMode } = useDarkMode()
   const { user, isRegistered } = useAuth()
@@ -841,6 +876,21 @@ function App() {
   const [filePreview, setFilePreview] = useState<FilePreview | null>(null)
   const [showHistory, setShowHistory] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
+  const [showPreviewModal, setShowPreviewModal] = useState(false)
+
+  // Liberar la URL temporal de la vista previa anterior (evita fugas de memoria).
+  useEffect(() => {
+    if (!filePreview) return
+    return () => URL.revokeObjectURL(filePreview.url)
+  }, [filePreview])
+
+  // Cerrar la vista previa con Escape.
+  useEffect(() => {
+    if (!showPreviewModal) return
+    const alPresionar = (e: KeyboardEvent) => { if (e.key === 'Escape') setShowPreviewModal(false) }
+    window.addEventListener('keydown', alPresionar)
+    return () => window.removeEventListener('keydown', alPresionar)
+  }, [showPreviewModal])
 
   // Estados para merge/split PDFs
   const [multipleFiles, setMultipleFiles] = useState<File[]>([])
@@ -916,7 +966,18 @@ function App() {
     accept: selectedTool.acceptTypes,
     multiple: selectedTool.isMultiFile || userSettings.batchSize > 1,
     maxFiles: userSettings.batchSize,
+    maxSize: getFileSizeLimit(selectedTool) * 1024 * 1024,
     onDrop: async (acceptedFiles, rejectedFiles) => {
+      const muyGrande = rejectedFiles.find(r => r.errors.some(e => e.code === 'file-too-large'))
+      if (muyGrande) {
+        setConversionState({
+          status: 'error',
+          progress: 0,
+          message: 'Archivo demasiado grande',
+          error: `${muyGrande.file.name} pesa ${(muyGrande.file.size / 1024 / 1024).toFixed(1)} MB. El máximo para ${selectedTool.name} es ${getFileSizeLimit(selectedTool)} MB.`
+        })
+        return
+      }
       if (rejectedFiles.length > 0 && acceptedFiles.length === 0) {
         // Si no hay archivos aceptados, intentar detectar herramienta automáticamente
         if (rejectedFiles.length > 0) {
@@ -1458,39 +1519,6 @@ function App() {
   }
 
 
-  const getFileSizeLimit = (tool: ConversionTool): number => {
-    // If tool has specific maxFileSize, use it
-    if (tool.maxFileSize) return tool.maxFileSize
-
-    // Otherwise, determine based on category and input format
-    switch (tool.category) {
-      case 'media-convert':
-        if (tool.inputFormat.includes('video') || tool.outputFormat === 'mp4') return 500 // 500MB for videos
-        if (tool.inputFormat.includes('audio') || tool.outputFormat === 'mp3') return 50  // 50MB for audio
-        return 100
-      case 'image-convert':
-      case 'optimize':
-        if (tool.optimizationSettings?.type === 'video') return 500
-        if (tool.optimizationSettings?.type === 'image' || tool.isImageConverter) return 25 // 25MB for images
-        return 100 // PDFs and other optimizations
-      case 'pdf-tools':
-        return 50 // 50MB per PDF for merge/split
-      case 'archive-convert':
-        return 200 // 200MB for compressed files
-      case 'design-convert':
-        return 100 // 100MB for CAD/design files
-      case 'ebook-convert':
-        return 20 // 20MB for eBooks
-      case 'data-convert':
-        return 10 // 10MB for data files (JSON, XML, CSV)
-      case 'document-convert':
-        return 30 // 30MB for documents
-      case 'from-pdf':
-      case 'to-pdf':
-      default:
-        return 50 // 50MB default for PDF conversions
-    }
-  }
 
   return (
     <div className="min-h-screen transition-colors duration-300" style={{ background: isDarkMode ? 'linear-gradient(to bottom right, #0f172a, #1e293b, #334155)' : 'linear-gradient(to bottom right, #dbeafe, #ffffff, #faf5ff)' }}>
@@ -2603,29 +2631,11 @@ function App() {
                         style={{
                           borderColor: isDarkMode ? '#374151' : '#e5e7eb'
                         }}
-                        onClick={() => {
-                          // Open preview in modal
-                          const modal = window.open('', '_blank')
-                          if (modal) {
-                            modal.document.write(`
-                              <html>
-                                <head><title>Vista Previa - ${selectedFile.name}</title></head>
-                                <body style="margin:0;background:#000;display:flex;align-items:center;justify-content:center;height:100vh;">
-                                  ${filePreview.type === 'image'
-                                    ? `<img src="${filePreview.url}" style="max-width:100%;max-height:100%;object-fit:contain;" />`
-                                    : filePreview.type === 'pdf'
-                                    ? `<iframe src="${filePreview.url}" style="width:100%;height:100%;border:none;" />`
-                                    : filePreview.type === 'video'
-                                    ? `<video src="${filePreview.url}" controls style="max-width:100%;max-height:100%;" />`
-                                    : filePreview.type === 'audio'
-                                    ? `<audio src="${filePreview.url}" controls style="width:300px;" />`
-                                    : '<p style="color:white;">Vista previa no disponible</p>'
-                                  }
-                                </body>
-                              </html>
-                            `)
-                          }
-                        }}
+                        role="button"
+                        tabIndex={0}
+                        aria-label="Ver vista previa"
+                        onClick={() => setShowPreviewModal(true)}
+                        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setShowPreviewModal(true) }}
                       >
                         {filePreview.type === 'image' && (
                           <div className="aspect-video bg-gray-100 dark:bg-gray-800 flex items-center justify-center">
@@ -3487,12 +3497,37 @@ function App() {
         <LoginModal
           isOpen={showLoginModal}
           onClose={() => setShowLoginModal(false)}
-          onSuccess={(user) => {
-            console.log('Usuario registrado exitosamente:', user)
+          onSuccess={() => {
             setShowLoginModal(false)
           }}
           trigger="conversion_limit"
         />
+
+        {showPreviewModal && filePreview && (
+          <div
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/90 p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Vista previa de ${selectedFile?.name ?? 'archivo'}`}
+            onClick={() => setShowPreviewModal(false)}
+          >
+            <button
+              type="button"
+              className="absolute right-4 top-4 rounded-full bg-white/10 p-2 text-white hover:bg-white/20"
+              onClick={() => setShowPreviewModal(false)}
+              aria-label="Cerrar vista previa"
+            >
+              <X className="h-6 w-6" />
+            </button>
+            <p className="absolute left-4 top-5 max-w-[70%] truncate text-sm text-white/80">{selectedFile?.name}</p>
+            <div className="flex h-full w-full items-center justify-center" onClick={(e) => e.stopPropagation()}>
+              {filePreview.type === 'image' && <img src={filePreview.url} alt="" className="max-h-full max-w-full object-contain" />}
+              {filePreview.type === 'pdf' && <iframe src={filePreview.url} title="Vista previa del PDF" className="h-full w-full max-w-5xl rounded-lg bg-white" />}
+              {filePreview.type === 'video' && <video src={filePreview.url} controls className="max-h-full max-w-full" />}
+              {filePreview.type === 'audio' && <audio src={filePreview.url} controls className="w-80" />}
+            </div>
+          </div>
+        )}
 
         <PremiumModal
           isOpen={showPremiumModal}
