@@ -34,9 +34,9 @@
 |---|---|---|
 | ✅ | Revocar la llave filtrada de CloudConvert | cloudconvert.com → API keys |
 | ✅ | Llave nueva en `.env` y en Vercel (Production) | — |
-| ⬜ | Agregar `CLOUDCONVERT_API_KEY` también a **Preview** | Vercel → Settings → Environment Variables |
+| ✅ | `CLOUDCONVERT_API_KEY` también en **Preview** (probado: 201) | Vercel → Settings → Environment Variables |
 | ✅ | Publicar las reglas de Firestore (antes eran `allow read, write: if true`: la base estaba abierta a cualquiera) | — |
-| ⬜ | Restringir la apiKey de Firebase a tus dominios (`conversor-theta.vercel.app`, `localhost`) y a las APIs que usa (Identity Toolkit, Token Service, Firestore, Firebase Installations, Analytics) | Google Cloud Console → APIs y servicios → Credenciales |
+| ✅ | apiKey de Firebase restringida a 5 sitios (conversor.logntools.com, conversor-3b620.firebaseapp.com, conversor-theta.vercel.app, la vista previa de la rama y localhost:5173) y a 5 APIs (Identity Toolkit, Token Service, Firestore, Firebase Installations, Firebase Management). Antes la aceptaba cualquier sitio y alguien intentó usarla con Geocoding | Google Cloud Console → Credenciales |
 | ⬜ | (Opcional) Activar App Check con reCAPTCHA Enterprise | Firebase Console → App Check |
 | ⬜ | Verificación en dos pasos en GitHub, Vercel, CloudConvert, Google y Firebase | Cada servicio |
 
