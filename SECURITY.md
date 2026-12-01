@@ -38,7 +38,8 @@
 | ✅ | Publicar las reglas de Firestore (antes eran `allow read, write: if true`: la base estaba abierta a cualquiera) | — |
 | ✅ | apiKey de Firebase restringida a 5 sitios (conversor.logntools.com, conversor-3b620.firebaseapp.com, conversor-theta.vercel.app, la vista previa de la rama y localhost:5173) y a 5 APIs (Identity Toolkit, Token Service, Firestore, Firebase Installations, Firebase Management). Antes la aceptaba cualquier sitio y alguien intentó usarla con Geocoding | Google Cloud Console → Credenciales |
 | ⬜ | (Opcional) Activar App Check con reCAPTCHA Enterprise | Firebase Console → App Check |
-| ⬜ | Verificación en dos pasos en GitHub, Vercel, CloudConvert, Google y Firebase | Cada servicio |
+| ✅ | Verificación en dos pasos en Google, GitHub, Vercel y Namecheap | Cada servicio |
+| ⬜ | Verificación en dos pasos en CloudConvert; en Namecheap, encender alertas de seguridad y Domain Lock | cloudconvert.com / Namecheap |
 
 La llave vieja sigue en el historial de git, pero ya está revocada y no sirve.
 
